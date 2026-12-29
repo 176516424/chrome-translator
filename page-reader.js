@@ -1,0 +1,176 @@
+// Top-frame, user-started reading session. Keep page text in memory only.
+(() => {
+  if (globalThis.__suiPageReader) return;
+  globalThis.__suiPageReader=true;
+  const send=message=>chrome.runtime.sendMessage(message);
+  const prefKey='readerMode:'+location.origin;
+  const modes=['双语','原文','译文'];
+  const selector='p,h1,h2,h3,h4,h5,h6,li,blockquote,figcaption,dd,dt,article,div';
+  const skip='nav,header,footer,aside,form,button,textarea,input,select,script,style,noscript,pre,code,kbd,samp,svg,math,iframe,dialog,[role="navigation"],[role="menu"],[role="textbox"],[role="button"],[contenteditable],[hidden],[aria-hidden="true"],[translate="no"],.notranslate';
+  let session,epoch=0;
+  const cache=new Map();
+  function collect() {
+    const rows=[];
+    let chars=0,scanned=0,limited=false;
+    for (const el of document.body.querySelectorAll(selector)) {
+      if (++scanned>10000 || rows.length>=160) {limited=true;break;}
+      if (!(el instanceof HTMLElement) || el.isContentEditable || el.closest(skip+',a') || el.shadowRoot ||
+          el.querySelector(selector+','+skip+',video,audio,canvas,table,ul,ol,section') ||
+          !el.checkVisibility({visibilityProperty:true,opacityProperty:true})) continue;
+      const text=el.innerText.trim();
+      if (!/\p{L}/u.test(text) || (el.matches('div') && text.length<24)) continue;
+      if (text.length>12000 || chars+text.length>60000) {limited=true;continue;}
+      if (el.querySelector('a')?.innerText.trim()===text) continue;
+      chars+=text.length;
+      rows.push({el,text});
+    }
+    return {rows,chars,limited};
+  }
+  function restore(row) {
+    if (!row.hiddenByUs) return;
+    if (row.el.style.display==='none') {
+      if (row.display) row.el.style.setProperty('display',row.display,row.priority);
+      else row.el.style.removeProperty('display');
+    }
+    row.hiddenByUs=false;
+  }
+  function paint(row,mode) {
+    if (!row.host) return;
+    row.host.style.setProperty('display',mode==='原文'?'none':'block','important');
+    if (mode!=='译文') restore(row);
+    else if (!row.hiddenByUs && row.host.isConnected) {
+      row.display=row.el.style.display;
+      row.priority=row.el.style.getPropertyPriority('display');
+      row.el.style.setProperty('display','none','important');
+      row.hiddenByUs=true;
+    }
+  }
+  function close() {
+    epoch++;
+    if (!session) return;
+    session.controller.abort();
+    session.observer.disconnect();
+    for (const row of session.rows) {restore(row);row.host?.remove();}
+    session.toolbar.remove();
+    session=null;
+  }
+  function insert(row,result,mode) {
+    if (!result.trim() || result.trim()===row.text || !row.el.isConnected || row.el.innerText.trim()!==row.text) return;
+    const host=document.createElement('span');
+    host.setAttribute('translate','no');
+    host.style.cssText='all:initial!important;display:block!important;margin:5px 0 14px!important';
+    const text=document.createElement('div');
+    text.dir='auto';
+    text.style.cssText='font:16px/1.75 system-ui,sans-serif;color:#163c58;background:#eef7fc;border-inline-start:3px solid #0d9488;padding:7px 12px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text';
+    text.textContent=result;
+    host.attachShadow({mode:'closed'}).append(text);
+    row.el.after(host);
+    row.host=host;
+    paint(row,mode);
+  }
+  async function translate(text,prefs,ui) {
+    const key=JSON.stringify([prefs.engine,prefs.source,prefs.target,text]);
+    if (cache.has(key)) return cache.get(key);
+    const {signal}=ui;
+    signal.throwIfAborted();
+    let result;
+    if (prefs.engine==='web') {
+      const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
+      signal.addEventListener('abort',abort,{once:true});
+      try {
+        const reply=await send({type:'selection-web',page:true,text,requestId,source:prefs.source,target:prefs.target});
+        if (!reply?.record) throw new Error(reply?.error || '网页翻译失败。');
+        result=reply.record.result;
+      } finally {signal.removeEventListener('abort',abort);}
+    } else result=(await translateNative(text,prefs.source,prefs.target,ui)).result;
+    signal.throwIfAborted();
+    if (cache.size>=200) cache.delete(cache.keys().next().value);
+    cache.set(key,result);
+    return result;
+  }
+  async function open() {
+    if (session) return true;
+    const token=++epoch;
+    const [prefs,saved]=await Promise.all([send({type:'selection-config'}),chrome.storage.local.get(prefKey)]);
+    if (token!==epoch || !prefs?.granted || !document.body || document.designMode==='on') return false;
+    const {rows,chars,limited}=collect();
+    const controller=new AbortController(), {signal}=controller;
+    const toolbar=document.createElement('div');
+    toolbar.style.cssText='all:initial!important;position:fixed!important;display:block!important;bottom:18px!important;right:16px!important;z-index:2147483647!important';
+    const root=toolbar.attachShadow({mode:'closed'});
+    function add(tag,value='') {
+      const el=document.createElement(tag);el.textContent=value;root.append(el);return el;
+    }
+    add('style',`section{font:14px/1.5 system-ui,sans-serif;color:#e2e8f0;background:#13243b;padding:12px;border:1px solid #64748b;border-radius:16px;box-shadow:0 8px 32px #02061742;width:min(400px,calc(100vw - 65px));display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      b{color:#99f6e4;margin-right:auto}small{width:100%;overflow-wrap:anywhere}button{font:inherit;cursor:pointer;border:none;padding:6px 9px;border-radius:8px;color:white;background:#334155}button[aria-pressed=true],button.start{background:#0f766e}button:disabled{opacity:.5}[hidden]{display:none}`);
+    const bar=add('section');bar.setAttribute('aria-label','随手译整页阅读');
+    function control(tag,label) {const el=document.createElement(tag);el.textContent=label;bar.append(el);return el;}
+    function button(label,action) {
+      const el=control('button',label);
+      el.onclick=event=>{if (event.isTrusted) return action();};
+      return el;
+    }
+    control('b','随手译 · 整页阅读');
+    let mode=modes.includes(saved[prefKey])?saved[prefKey]:'双语';
+    const options=modes.map(value=>button(value,()=>{
+      mode=value;
+      options.forEach(el=>el.setAttribute('aria-pressed',String(el.textContent===mode)));
+      for (const row of rows) paint(row,mode);
+      chrome.storage.local.set({[prefKey]:mode}).catch(()=>{note.textContent='本站显示偏好未保存。';});
+    }));
+    options.forEach(el=>el.setAttribute('aria-pressed',String(el.textContent===mode)));
+    button('关闭',close);
+    const note=control('small',`${rows.length} 段 · ${chars} 字符${limited?' · 已限制范围':''}。`+
+      (prefs.engine==='web'?'开始会将正文分段发送至 Google。':'仅使用 Chrome 本地翻译。'));
+    note.setAttribute('role','status');
+    const ui={signal,status:s=>note.textContent=s,append(){},render(){},confirm(name,create){
+      note.textContent=`${name}需要下载模型`;
+      return new Promise((resolve,reject)=>{
+        signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+        const download=button('下载并继续',()=>{download.remove();try {resolve(create());}catch(error){reject(error);}});
+      });
+    }};
+    const start=button(prefs.engine==='web'?'发送至 Google 并翻译':'开始本地翻译',async()=>{
+      start.disabled=true;
+      let done=0;
+      try {
+        const live=await send({type:'selection-config'});
+        if (!live?.granted || ['engine','source','target'].some(k=>live[k]!==prefs[k])) throw new Error('设置已变化，请关闭后重开。');
+        for (const row of rows) {
+          signal.throwIfAborted();
+          if (!row.el.isConnected || row.el.innerText.trim()!==row.text) continue;
+          note.textContent=`翻译中 · ${done+1} / ${rows.length}`;
+          const result=await translate(row.text,prefs,ui);
+          signal.throwIfAborted();
+          insert(row,result,mode);
+          done++;
+        }
+        note.textContent=`已处理 ${done} / ${rows.length} 段${limited?' · 页面较长，部分内容已跳过':''}`;
+      } catch (error) {if (!signal.aborted) note.textContent=`已处理 ${done} 段 · ${error.message}`;}
+      finally {start.hidden=true;}
+    });
+    start.className='start';start.disabled=!rows.length;
+    document.documentElement.append(toolbar);
+    const observer=new MutationObserver(()=>{
+      if (signal.aborted) return;
+      if (!toolbar.isConnected) return close();
+      for (const row of rows) if (row.host && (!row.host.isConnected || !row.el.isConnected || row.host.previousElementSibling!==row.el || row.el.textContent!==row.content)) {
+        restore(row);row.host.remove();row.host=null;
+      }
+    });
+    for (const row of rows) row.content=row.el.textContent;
+    observer.observe(document.documentElement,{childList:true,characterData:true,subtree:true});
+    session={toolbar,controller,rows,observer};
+    return true;
+  }
+  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+    if (msg.type!=='page-reader' || sender.id!==chrome.runtime.id || msg.origin!==location.origin) return;
+    open().then(opened=>reply({opened}),()=>reply({opened:false}));
+    return true;
+  });
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area==='local' && ['selection','source','target','engine','exclusions','localSites'].some(k=>k in changes)) {close();cache.clear();}
+  });
+  window.addEventListener('pagehide',()=>{close();cache.clear();});
+})();

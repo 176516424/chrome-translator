@@ -1,0 +1,99 @@
+nav{display:flex;gap:4px;margin-bottom:9px;background:var(--panel);padding:3px;border:1px solid var(--line);border-radius:12px}
+nav button{flex:1;color:var(--sub);background:transparent;min-height:28px;padding:2px 4px}
+nav button[data-task=grammar],nav button[data-task=proof],nav button[data-task=rewrite]{flex:1.45}
+.grammar .access{display:none}
+body.grammar:not(.window) #input{min-height:50px;max-height:55px}
+body.grammar:not(.window) #output{min-height:178px;max-height:194px}
+.grammar #output{font-size:14px;white-space:normal}
+.grammar #output:empty::before{content:'输入英文句子，查看逐词分析'}
+.grammar .wordChip{display:inline-flex;flex-direction:column;gap:1px;padding:5px 7px;margin:2px;border-radius:8px;color:var(--ink);border-bottom:3px solid var(--tone);background:color-mix(in srgb,var(--tone) 10%,var(--panel))}
+.wordChip small{font-size:11px}
+.grammar .wordChip[aria-pressed=true]{outline:2px solid var(--tone)}
+.grammar .wordInfo{position:sticky;top:0;z-index:1;background:var(--panel);border-bottom:1px solid var(--line);margin-bottom:6px;padding:4px;max-height:90px;overflow:auto}
+.grammar .wordInfo button{color:var(--accent);background:var(--soft);margin-left:5px}
+.grammar .wordInfo small{display:block}
+.grammar .wordInfo input{width:100%;font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.grammarNote{margin:4px 0;padding:4px 7px;background:var(--soft);border-radius:7px;font-size:13px}
+.grammarNote summary{cursor:pointer;color:var(--accent);font-weight:600}
+.grammarNote p{margin:5px 0;color:var(--ink);line-height:1.65}
+.grammarClause{border-inline-start:3px solid var(--accent);margin:5px 0;padding:3px 6px;background:var(--bg)}
+.grammarClause>small{display:block;color:var(--accent);font-weight:600}
+nav button[aria-pressed=true]{font-weight:650}
+#writingRow small{color:var(--sub)}
+#suggestions{max-height:110px;overflow:auto;font-size:13px;overflow-wrap:anywhere}
+#suggestions button{font-size:12px;flex:none}
+#suggestions mark{background:var(--soft);color:var(--accent);text-decoration:underline wavy}
+#writingActions{margin-top:4px;border-top:1px solid var(--line)}
+body.writing #output:empty::before{content:'英文建议将在这里显示'}
+body.writing .access{display:none}
+.dictionary .access{display:none}
+.dictionary form section{position:relative;z-index:1}
+#prefixList{position:absolute;top:calc(100% - 5px);left:0;right:0;max-height:200px;overflow:auto;box-shadow:0 10px 26px #0f172a26;background:var(--panel);border:1px solid var(--line);padding:5px;border-radius:12px}
+#prefixList button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+#prefixList button[aria-selected=true]{background:var(--soft)}
+.window #prefixList{top:auto;bottom:40px}
+.dictionary #output button{color:var(--accent);background:var(--soft);overflow-wrap:anywhere}
+.dictionary #output:empty::before{content:'查询结果将在这里显示'}
+.dictionary #output{font-size:15px;line-height:1.7}
+#dictRow{gap:4px;font-size:13px}
+#dictRow button{padding:4px 7px;flex:none}
+#dictHistory{min-width:0;width:65px;padding:4px}
+#output .entryPart{margin:5px 0;border-top:1px solid var(--line);padding-top:5px}
+#output .entryPart:first-child{border:0;margin-top:0;padding-top:0}
+#output .entryAudio,#output summary{color:var(--accent);font-weight:600;cursor:pointer}
+#output .entryAudio{font-weight:400;cursor:text}
+#output .entryPos{font-size:.9em;color:var(--accent);background:var(--soft);padding:1px 5px;border-radius:5px}
+#output .entryExample{border-left:3px solid var(--accent);padding:4px 9px;margin:7px 0;background:var(--soft);border-radius:4px}
+#output .entryZh{color:var(--sub);font-size:.92em}
+#output .entryExample button{font-size:12px;min-height:24px;padding:2px 6px}
+.dictionary #output button.entryWord{display:inline;font:inherit;color:inherit;background:none;border-radius:2px;min-height:0;padding:0}
+.dictionary #output button.entryWord:hover{color:var(--accent);text-decoration:underline;box-shadow:none}
+#output details{padding:5px 0;border-bottom:1px solid var(--line)}
+body.dictionary:not(.window) #input{min-height:34px;max-height:34px}
+body.dictionary:not(.window) #output{min-height:145px;max-height:180px}
+body:not(.window) #input,body:not(.window) #output{height:auto}
+body{width:420px;padding:14px 16px}
+header{gap:6px;margin-bottom:12px}
+header img{width:28px;margin-right:3px}
+header select{margin-left:auto;color:var(--accent);font-size:13px;padding:5px 6px}
+header button,section button{padding:5px 8px;background:transparent}
+main,form{display:grid;gap:10px;min-width:0}
+main{grid-template-columns:minmax(0,1fr)}
+form{display:contents}
+form select{flex:1}
+section{display:flex;flex-direction:column;padding:10px 12px 6px;box-shadow:0 2px 5px #0f172a04}
+section:focus-within{border-color:var(--accent)}
+#input,#output{width:100%;padding:3px;min-height:84px;max-height:112px;flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:0;background:transparent;font-size:16px;resize:none;field-sizing:content}
+#input:focus,#output:focus{outline:none}
+#output{font-size:17px;min-height:80px}
+#output:empty::before{content:'译文将在这里显示';color:var(--sub);font-size:14px}
+#pair{color:var(--accent);font-size:12px;padding:0 3px 4px}
+#count{margin-left:auto}
+section .row{margin-top:auto;min-height:32px}
+kbd{position:absolute;right:14px;font:12px system-ui;color:#fff;background:#ffffff22;padding:2px 6px;border-radius:5px}
+.primary{position:relative}
+#cancel{min-height:40px}
+.busy #cancel::before{content:'';border:2px solid var(--accent);border-right-color:transparent;width:12px;height:12px;border-radius:50%;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.busy #cancel::before{animation:none}}
+footer{display:flex;justify-content:space-between;gap:8px;margin:9px 1px 0;align-items:baseline}
+footer span,#speechNote,#status,.access{font-size:12px}
+#journalNote:not(.error){color:var(--ok)}
+#journalNote{text-align:right;flex:1}
+#speechNote{color:var(--danger)}
+.access button{margin-top:8px;min-height:28px}
+.window{width:100%;max-width:1250px;padding:clamp(10px,3vw,30px);margin:auto}
+.window #input,.window #output{max-height:none;height:30vh;field-sizing:fixed}
+body:not(.window) #input,body:not(.window) #output{max-height:86px}
+body.writing:not(.window) #input,body.writing:not(.window) #output{min-height:46px;max-height:60px}
+body.writing:not(.window) #suggestions{max-height:54px}
+body.writing:not(.window) main{gap:6px}
+body.writing:not(.window) #capability{font-size:12px}
+@media(min-width:690px){
+  .window main{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .window form>.row,.window .primary,.window #cancel{grid-column:1/-1}
+  .window .result{grid-column:2;grid-row:2}
+  .window form section{grid-column:1;grid-row:2}
+  .window section{height:max(260px,calc(100vh - 330px));padding:16px}
+  .window #input,.window #output{min-height:0;font-size:18px}
+}

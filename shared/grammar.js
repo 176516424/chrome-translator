@@ -1,0 +1,198 @@
+// Local, deliberately conservative English rules. No remote model or page context.
+const grammarLexicon=new Map();
+for (const [pos,words] of Object.entries({
+  冠词:'a an the',限定词:'my your his her its our their this that these those every each some any all no another many much',
+  代词:'i you he she it we they me him us them somebody someone everyone something nothing',
+  介词:'to at of for on with by from in into through about after before over under during between without',
+  连词:'and or but because if although while when unless',情态动词:'will would can could may might shall should must',
+  动词:'be have do send renew issue work record need investigate expire reject crash find give take make see get go come run check confirm deploy provide update install use configure create fail pass read write learn study like love eat play buy solve open close finish receive start stop change keep look seem become help support test discuss review encounter restart process connect request report sign validate verify fix cause allow require generate revoke want understand translate enjoy watch visit drink build manage develop',
+  名词:'work issue record system certificate request client server email month day time year week root cause problem configuration test report authentication connection deployment cat dog apple book student english teacher school team project file code computer user data error account service message meeting application software lesson job language',
+  形容词:'new old good bad important happy easy difficult available valid invalid incorrect successful ready quick beautiful small big red useful technical local',
+  副词:'not very often always never already now yesterday tomorrow today here there well fast really just also'
+})) for (const word of words.split(' ')) {
+  if (!grammarLexicon.has(word)) grammarLexicon.set(word,[]);
+  grammarLexicon.get(word).push(pos);
+}
+for (const word of 'say tell know think believe hope expect explain show notice discover agree assume suspect understand remember decide realize hear see prove promise ensure admit announce learn warn suggest inform indicate mean trust prefer ask wonder doubt understand predict finish repair arrive leave wait live design develop complete approve break choose meet teach sing speak study'.split(' ')) {
+  if (!grammarLexicon.has(word)) grammarLexicon.set(word,['动词']);
+}
+for (const word of 'engineer manager colleague customer software developer company boy girl student man woman person people child car letter package document report problem task team project plan machine device password update'.split(' ')) {
+  if (!grammarLexicon.has(word)) grammarLexicon.set(word,['名词']);
+}
+const grammarIrregular=new Map();
+for (const [base,forms] of Object.entries({say:'said',tell:'told',know:'knew known',think:'thought',hear:'heard',understand:'understood',mean:'meant',leave:'left',break:'broke broken',choose:'chose chosen',meet:'met',teach:'taught',sing:'sang sung',speak:'spoke spoken',agree:'agreed',see:'seeing'})) {
+  for (const form of forms.split(' ')) grammarIrregular.set(form,base);
+}
+for (const [base,forms] of Object.entries({be:'am is are was were been being',have:'has had',do:'does did done',send:'sent',give:'gave given',find:'found',get:'got gotten',see:'saw seen',go:'went gone',take:'took taken',make:'made',eat:'ate eaten',buy:'bought',write:'wrote written',run:'ran',keep:'kept',come:'came',drink:'drank drunk',build:'built',child:'children',person:'people',man:'men',woman:'women'})) {
+  for (const form of forms.split(' ')) grammarIrregular.set(form,base);
+}
+function dictionaryPOS(definition='') {
+  const names={noun:'名词',n:'名词',verb:'动词',v:'动词',vt:'动词',vi:'动词',adjective:'形容词',adj:'形容词',adverb:'副词',adv:'副词',pronoun:'代词',pron:'代词',preposition:'介词',prep:'介词',conjunction:'连词',conj:'连词',article:'冠词',determiner:'限定词',numeral:'数词'};
+  const labels=definition.slice(0,200).toLowerCase().match(/\b(?:noun|verb|adjective|adverb|pronoun|preposition|conjunction|article|determiner|numeral)\b|\b(?:n|v|vt|vi|adj|adv|pron|prep|conj)\./g)||[];
+  return [...new Set(labels.map(label=>names[label.replace('.','')]))];
+}
+function wordKeys(key) {
+  return [...new Set([key,grammarIrregular.get(key),...baseForms(key)].filter(Boolean))];
+}
+// Read just the POS candidates for a batch in one IDB transaction.
+async function grammarIndex(words) {
+  const keys=new Set(words.flatMap(wordKeys));
+  if (!keys.size || typeof indexedDB==='undefined') return new Map();
+  return dictionaryTransaction('readonly',store=>{
+    const meta=store.get('meta'), answer={result:new Map()};
+    meta.onsuccess=()=>{
+      if (!meta.result?.enabled) return;
+      for (const key of keys) {
+        const request=store.get(libraryPrefix(meta.result)+'word:'+key);
+        request.onsuccess=()=>{
+          if (request.result) answer.result.set(key,[...new Set(request.result.flatMap(dictionaryPOS))]);
+        };
+      }
+    };
+    return answer;
+  });
+}
+function grammarWord(text,index=new Map()) {
+  const key=text.toLowerCase();
+  const known=w=>grammarLexicon.has(w)||index.get(w)?.length;
+  const forms=wordKeys(key);
+  let lemma=grammarIrregular.get(key)||key;
+  if (lemma===key && !grammarLexicon.has(key) && /(?:ed|ing|s)$/.test(key)) {
+    lemma=forms.slice(1).find(known)||key;
+  }
+  const common=grammarLexicon.get(lemma)||[];
+  const closed=common.some(pos=>['代词','冠词','限定词','情态动词','连词','介词'].includes(pos));
+  const types=new Set([...common,...(closed?[]:index.get(lemma)||[])]);
+  if (!types.size && key.length>4 && key.endsWith('ly')) types.add('副词');
+  if (!types.size && /(?:tion|ment|ness|ity)$/.test(key)) types.add('名词');
+  if (!types.size && /(?:able|ible|ful|ous|ive|less)$/.test(key)) types.add('形容词');
+  if (/^\d+$/.test(key)) types.add('数词');
+  return {text,key,lemma,types:[...types],pos:[...types][0]||'待确认',role:'待确认'};
+}
+function classifyEntry(item,index=new Map()) {
+  const key=dictionaryKey(item.text);
+  if (!/^en(-|$)/i.test(item.from)) return {wordType:'其他',partsOfSpeech:[]};
+  if (!/^[a-z]+(?:[-’'][a-z]+)*$/.test(key) || key.length>512) {
+    const sentence=/[.!?]$/.test(key)||key.split(' ').length>5 || analyzeEnglish(key,index).tokens.some(t=>t.role==='谓语');
+    return {wordType:sentence?'句子':'短语',partsOfSpeech:[]};
+  }
+  const word=grammarWord(key,index);
+  const partsOfSpeech=word.types.length?word.types:dictionaryPOS(item.result);
+  return {wordType:'单词',lemma:word.lemma,partsOfSpeech};
+}
+const grammarParticiple=t=>!!t && (/ed$/.test(t.key) || /^(been|done|gone|taken|given|seen|written|known|broken|chosen|spoken|sung|eaten|drunk|gotten|sent|made|built|found|kept|left|bought|said|told|thought|heard|understood|meant|met|taught|had|got|read|run)$/.test(t.key));
+function predicateDetails(chain,passive,linking) {
+  const first=chain[0], last=chain.at(-1);
+  const future=first.key==='will';
+  const modal=!future && first.pos==='情态动词';
+  const past=/ed$/.test(first.key)||/^(was|were|did|had|went|took|gave|saw|wrote|knew|broke|chose|spoke|sang|ate|drank|got|ran|came)$/.test(first.key) ||
+    (grammarParticiple(first) && first.lemma!==first.key);
+  const perfect=chain.some((t,i)=>t.lemma==='have' && grammarParticiple(chain[i+1]));
+  const continuous=chain.some((t,i)=>t.lemma==='be' && chain[i+1]?.key.endsWith('ing'));
+  const time=future?'将来':past?'过去':'现在';
+  const aspect=perfect?(continuous?'完成进行':'完成'):continuous?'进行':'';
+  const tense=modal?'情态动词'+(aspect?' + '+aspect+'式':''):
+    !future && !past && ['read','put','cut'].includes(first.key)?'时态待确认':(aspect?'':'一般')+time+aspect+'时';
+  const voice=passive?'疑似被动语态':linking?'系表结构':'主动语态';
+  const reasons=[];
+  if (future) reasons.push('will 表示将来');
+  if (modal) reasons.push(`${first.text} 表达情态，不单独推断时间`);
+  if (perfect) reasons.push('have 的相应形式 + 过去分词，表示完成');
+  if (continuous) reasons.push('be 的相应形式 + 现在分词，表示进行');
+  if (passive) reasons.push('be + 过去分词，主语可能是动作承受者，也可能表示状态');
+  if (linking) reasons.push('系动词连接主语和表语');
+  if (!reasons.length) reasons.push(past?'谓语使用过去式':tense==='时态待确认'?'原形与过去式相同，需要上下文判断':'未识别到过去式或其他时态标记');
+  return {tense,voice,verb:last.lemma,explanation:`${chain.map(t=>t.text).join(' ')}：${reasons.join('；')}。`};
+}
+function simpleClause(tokens) {
+  const uncertain={tokens,pattern:'结构待确认'};
+  const has=(t,pos)=>t?.types.includes(pos);
+  const det=t=>['冠词','限定词'].includes(t?.pos);
+  const verb=t=>has(t,'动词')||t?.pos==='情态动词';
+  const aux=t=>t?.pos==='情态动词'||['be','have','do'].includes(t?.lemma);
+  if (tokens.length<2 || tokens.some(t=>t.pos==='连词')) return uncertain;
+  const v=tokens.findIndex((t,i)=>{
+    if (!i || !verb(t) || det(tokens[i-1])) return false;
+    if (aux(t)) return true;
+    let next=i+1;
+    while (tokens[next]?.pos==='副词') next++;
+    if (has(t,'名词') && (aux(tokens[next]) || (verb(tokens[next]) && !/s$/.test(t.key) && !['代词','副词'].includes(tokens[i-1].pos)))) return false;
+    return true;
+  });
+  if (v<1 || aux(tokens[0]) || tokens.slice(0,v).some(t=>t.pos==='介词')) return uncertain;
+  let end=v;
+  while (aux(tokens[end])) {
+    let next=end+1;
+    while (tokens[next]?.pos==='副词') next++;
+    if (!verb(tokens[next])) break;
+    if (tokens[end].lemma==='be' && !tokens[next].key.endsWith('ing') && !grammarParticiple(tokens[next])) break;
+    if (tokens[end].lemma==='have' && !grammarParticiple(tokens[next])) break;
+    end=next;
+  }
+  const predicate=tokens[end];
+  const chain=tokens.slice(v,end+1).filter(t=>t.pos!=='副词');
+  const passive=chain.at(-2)?.lemma==='be' && predicate.lemma!=='be' && grammarParticiple(predicate);
+  const linking=['be','seem','become','look'].includes(predicate.lemma);
+  let tail=linking?'表语':passive?'待确认':'宾语';
+  const roles=new Set();
+  tokens.forEach((t,i)=>{
+    if (t.pos==='副词') t.role='状语';
+    else if (i<v) t.role='主语';
+    else if (i<=end) {t.role='谓语';if(t.pos!=='情态动词') t.pos='动词';}
+    else if (t.pos==='介词') {tail='介词短语';t.role=tail;}
+    else if (['every','last','next'].includes(t.key) && /^(day|week|month|year)s?$/.test(tokens[i+1]?.key)) t.role=tail='状语';
+    else if (tokens[i-1]?.key==='to' && verb(t)) {t.pos='动词';t.role=tail='不定式';}
+    else if (tail==='宾语' && ['send','give'].includes(predicate.lemma) && i===end+1 && t.pos==='代词' && tokens[i+1] && tokens[i+1].pos!=='介词') t.role='间接宾语';
+    else if (tail==='宾语' && roles.has('宾语') && ['find','make','keep'].includes(predicate.lemma) && has(t,'形容词') && !tokens[i+1]) t.role='宾补';
+    else t.role=tail;
+    if (['主语','宾语','介词短语','不定式'].includes(t.role) && has(t,'名词') && !det(t) && t.pos!=='代词' &&
+        t.pos!=='介词' && !(has(t,'形容词') && has(tokens[i+1],'名词')) && tokens[i-1]?.key!=='to') t.pos='名词';
+    if (t.role==='表语' && has(t,'形容词')) t.pos='形容词';
+    roles.add(t.role);
+  });
+  const pattern=roles.has('间接宾语')?'S + V + IO + DO':roles.has('宾补')?'S + V + O + C':roles.has('表语')?'S + V + C':roles.has('宾语')?'S + V + O':'S + V';
+  return {tokens,pattern:passive?pattern+' · 疑似被动':pattern,...predicateDetails(chain,passive,linking)};
+}
+
+function analyzeEnglish(sentence,index=new Map()) {
+  const tokens=(sentence.match(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi)||[]).map(text=>grammarWord(text,index));
+  const uncertain={tokens,pattern:'结构待确认'};
+  if (/[?,;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return uncertain;
+  const markers=tokens.flatMap((t,i)=>i && /^(who|which|that|whether)$/.test(t.key)?[i]:[]);
+  if (!markers.length) return simpleClause(tokens);
+  if (markers.length!==1 || tokens.length>100) return uncertain;
+  const at=markers[0], marker=tokens[at], before=tokens.slice(0,at), after=tokens.slice(at+1);
+  if (!after.length) return uncertain;
+  // Try each clause on copies so rejected splits cannot leak guessed roles.
+  const parse=words=>simpleClause(words.map(t=>({...t})));
+  const main=parse(before);
+  const objectVerb=/^(say|tell|know|think|believe|hope|expect|explain|show|notice|discover|agree|assume|suspect|understand|remember|decide|realize|hear|see|prove|promise|ensure|admit|announce|learn|warn|suggest|inform|indicate|mean|trust|ask|wonder|doubt|predict|confirm|report|find|check)$/;
+  if (['that','whether'].includes(marker.key) && objectVerb.test(main.verb) && main.tokens.at(-1)?.role==='谓语') {
+    const sub=parse(after);
+    if (!sub.verb) return uncertain;
+    const link={...marker,pos:'连词',role:'引导词',clause:'宾语从句'};
+    return {...main,pattern:'S + V + O',tokens:[...main.tokens,link,...sub.tokens.map(t=>({...t,clause:'宾语从句'}))],
+      clause:{...sub,type:'宾语从句',note:`${marker.text} 引出的内容整体作 ${main.verb} 的宾语。`}};
+  }
+  if (marker.key==='whether' || at<1 || !before.at(-1).types.includes('名词')) return uncertain;
+  const link={...marker,pos:'代词',types:['代词']};
+  const subjectRelative=after[0].types.includes('动词') || after[0].pos==='情态动词';
+  // With an object antecedent the relative clause runs to the end. Otherwise
+  // find a second finite predicate for the main subject, keeping auxiliaries together.
+  const trailing=main.verb && main.tokens.at(-1).role==='宾语';
+  for (let cut=after.length;cut>=1;cut--) {
+    if (trailing && cut!==after.length) break;
+    if (!trailing && (!after[cut] || !after[cut].types.some(pos=>['动词','情态动词'].includes(pos)))) continue;
+    if (!trailing && (['have','be','do'].includes(after[cut-1].lemma) || after[cut-1].pos==='情态动词')) continue;
+    const outer=trailing?main:parse([...before,...after.slice(cut)]);
+    if (!outer.verb || (!trailing && outer.tokens[at]?.role!=='谓语')) continue;
+    const inner=after.slice(0,cut);
+    const sub=parse(subjectRelative?[link,...inner]:[...inner,link]);
+    if (!sub.verb || (!subjectRelative && sub.tokens.at(-1).role!=='宾语')) continue;
+    if (sub.tokens.some(t=>['have','be','do'].includes(t.lemma) && t.role==='宾语')) continue;
+    if (!subjectRelative) sub.tokens.unshift(sub.tokens.pop());
+    return {...outer,tokens:[...outer.tokens.slice(0,at),...sub.tokens.map(t=>({...t,clause:'定语从句'})),...outer.tokens.slice(at)],
+      clause:{...sub,type:'定语从句',note:`${marker.text} 引导的从句修饰 ${before.at(-1).text}，关系代词在从句中作${subjectRelative?'主语':'宾语'}。`}};
+  }
+  return uncertain;
+}

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>随手译</title>
+  <link rel="stylesheet" href="shared/theme.css">
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="native-engine.js"></script>
+  <script defer src="google-engine.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="speech.js"></script>
+  <script defer src="writing.js"></script>
+  <script defer src="favorite.js"></script>
+  <script defer src="dictionary/database.js"></script>
+  <script defer src="dictionary/render.js"></script>
+  <script defer src="shared/grammar.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header><img src="icon32.png" alt=""><strong>随手译</strong>
+    <button id="book" title="打开我的单词本">★ 单词本</button>
+    <select id="mode" aria-label="翻译引擎" disabled><option value="web">Google 在线</option><option value="native">Chrome 本地</option></select>
+    <button id="open" aria-label="独立窗口" title="独立窗口"><svg viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m-1-9H4v15h15v-5"/></svg></button>
+    <button id="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+  </header>
+  <nav aria-label="功能"><button data-task="translate" aria-pressed="true">翻译</button><button data-task="dictionary" aria-pressed="false">词典</button><button data-task="grammar" aria-pressed="false">句子精读</button><button data-task="proof" aria-pressed="false">英文纠错</button><button data-task="rewrite" aria-pressed="false">英文润色</button></nav>
+  <main>
+  <form id="form">
+    <div class="row" id="dictRow" hidden>
+      <button type="button" id="dictBack" aria-label="上一次查词" disabled>←</button>
+      <button type="button" id="dictNext" aria-label="下一次查词" disabled>→</button>
+      <select id="dictHistory" aria-label="本窗口查词历史"><option value="">历史</option></select>
+      <button type="button" id="compareDict" disabled>对照</button>
+      <button type="button" id="manualTranslate" hidden>带入翻译</button>
+      <button type="button" id="manageDict">管理词库</button>
+    </div>
+    <div class="row" id="languageRow">
+      <select id="source" aria-label="原文语言"><option value="auto">自动识别</option></select>
+      <button type="button" id="swap" aria-label="互换语言和文本" title="互换语言和文本"><svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></svg></button>
+      <select id="target" aria-label="译文语言"><option value="auto">智能中英</option></select>
+    </div>
+    <div class="row" id="writingRow" hidden><small id="capability">本机处理</small><select aria-label="润色风格" id="style"><option value="more-formal">更正式</option><option value="more-casual">更随意</option><option value="shorter">精简</option><option value="longer">扩写</option></select></div>
+    <section>
+      <textarea id="input" autofocus dir="auto" spellcheck="false" aria-label="原文" placeholder="输入或粘贴文字…"></textarea>
+      <div id="prefixList" role="listbox" aria-label="联想词" hidden></div>
+      <div class="row"><button type="button" id="readSource" disabled>朗读原文</button><label id="smartLabel" title="智能中英或英译中时，短词优先离线查询，句子使用所选翻译引擎"><input type="checkbox" id="smart">词典优先</label><small id="count">0 字</small><button type="reset" aria-label="清空" title="清空"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    </section>
+    <button class="primary" type="submit"><span id="submitLabel">翻译</span> <kbd id="submitKey">Ctrl ↵</kbd></button>
+  </form>
+  <button class="primary" id="confirm" hidden>下载并继续</button>
+  <button id="cancel" hidden>取消</button>
+  <section class="result">
+    <b id="pair">译文</b>
+    <div id="output" dir="auto" tabindex="0"></div>
+    <div id="suggestions" hidden></div>
+    <div class="row" id="writingActions" hidden><button id="accept">全部采纳</button><button id="useTranslation">带入翻译</button></div>
+    <div class="row"><button id="readTarget" disabled>朗读译文</button><button id="favorite" hidden>☆ 收藏</button><button id="copy" disabled><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg><span>复制</span></button></div>
+  </section>
+  </main>
+  <footer><span id="status" role="status"></span><span id="journalNote" role="status"></span></footer>
+  <small id="speechNote" role="status"></small>
+  <div class="row access"><button id="site" hidden>在本站启用划词</button><button id="pageReader" hidden>整页翻译</button><button id="googleAccess" hidden>授权 Google 翻译</button></div>
+</body>
+</html>

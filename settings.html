@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>随手译 · 设置</title>
+  <link rel="stylesheet" href="shared/theme.css">
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="native-engine.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="journal.js"></script>
+  <script defer src="speech.js"></script>
+  <script defer src="shared/preferences.js"></script>
+  <script defer src="vocabulary.js"></script>
+  <script defer src="favorite.js"></script>
+  <script defer src="dictionary/database.js"></script>
+  <script defer src="dictionary/manage.js"></script>
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <header><img src="icon32.png" alt=""><strong>随手译 · 设置</strong><small id="version"></small></header>
+  <main>
+  <nav aria-label="设置分类"></nav>
+  <fieldset disabled id="panel">
+    <h1 id="heading">常规设置</h1>
+    <section>
+      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option></select></label>
+      <p>网页翻译会在提交时将原文发送给 Google，无需密钥。非公开接口可能限流或变更。敏感内容请选择本地翻译。</p>
+      <p>本地翻译首次使用可能需要下载模型。两个引擎不会自动互相切换。</p>
+    </section>
+    <section>
+      <label>默认原文语言<select id="source"><option value="auto">自动识别</option></select></label>
+      <label>默认目标语言<select id="target"><option value="auto">智能中英</option></select></label>
+      <p>智能中英：中文译成英语，其他语言译成简体中文。</p>
+      <label>外观<select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+    </section>
+    <section>
+      <label><input id="remember" type="checkbox"> 本次浏览器会话保留最近一组原文和译文</label>
+      <button id="purge">清除会话缓存并关闭保留</button>
+    </section>
+    <section>
+      <strong>Chrome 原生语音</strong>
+      <p>只使用本机语音。缺少对应语言时，请在系统设置中安装语音包。两项自动朗读都开启时，先读原文再读译文。</p>
+      <label><input id="speechEnabled" type="checkbox"> 启用朗读</label>
+      <label><input id="autoOriginal" type="checkbox"> 翻译后自动朗读原文</label>
+      <label><input id="autoTranslation" type="checkbox"> 翻译后自动朗读译文</label>
+      <label>语速<input id="speechRate" type="range" min="0.5" max="2" step="0.1"><output id="rateValue"></output></label>
+      <label>音量<input id="speechVolume" type="range" min="0" max="100"><output id="volumeValue"></output></label>
+      <label>英语口音<select id="englishAccent"><option value="en-US">美式英语</option><option value="en-GB">英式英语</option></select></label>
+      <label>英语语音（手选优先）<select id="englishVoice"></select></label>
+      <label>中文<select id="chineseVoice"></select></label>
+      <div class="row"><button id="previewEn">试听英语</button><button id="previewZh">试听中文</button></div>
+      <p id="voiceMessage" role="status"></p>
+    </section>
+    <section>
+      <strong>网页划词翻译</strong>
+      <p>在普通网页打开扩展，点击“在本站启用划词”并刷新。网页引擎还需在弹窗授权 Google 翻译。右键和快捷键可按次使用。</p>
+      <label><input id="selection" type="checkbox"> 启用网页划词翻译</label>
+      <label><input id="doubleLookup" type="checkbox"> 双击英文单词离线查词（与选中即翻译互斥）</label>
+      <label><input id="hoverLookup" type="checkbox"> 按住 Alt 悬停英文单词 450 毫秒离线查词</label>
+      <p>开启划词按钮并关闭选中即翻译后，选中多个段落，点击「双语阅读」。使用 Google 时会发送所选段落。</p>
+      <label><input id="markVocabulary" type="checkbox"> 在授权网站高亮单词本中尚未掌握的英文单词</label>
+      <p>橙色：未掌握；蓝色：学习中。高亮标记可能被网页检测，请仅在信任的网站使用。保存后刷新网页。</p>
+      <label><input id="bubble" type="checkbox"> 在授权网站显示翻译按钮</label>
+      <label><input id="instant" type="checkbox"> 在授权网站选中即翻译（网页模式会自动发送原文给 Google）</label>
+      <label><input id="menu" type="checkbox"> 右键翻译</label>
+      <label><input id="hotkey" type="checkbox"> 快捷键翻译 <span id="binding"></span></label>
+      <label><input id="logSelection" type="checkbox"> 划词结果加入每日 Markdown（遵循下方记录设置）</label>
+      <label for="exclusions">排除域名（含子域名，每行一个）</label>
+      <textarea id="exclusions" placeholder="example.org" spellcheck="false"></textarea>
+      <label for="localSites">仅限本地翻译的网站（划词及整页阅读，每行一个域名）</label>
+      <textarea id="localSites" placeholder="internal.example.org" spellcheck="false"></textarea>
+      <p>优先级：排除域名 → 限本地 → 默认引擎。弹窗手动输入不受网站规则控制。</p>
+      <p>快捷键可在 chrome://extensions/shortcuts 修改。调整后请刷新已打开的网页。</p>
+    </section>
+    <section>
+      <strong>本地翻译记录</strong>
+      <label><input type="checkbox" id="enabled"> 成功翻译后自动追加到每日 Markdown</label>
+      <p>建议目录：文档（Documents）\随手译。首次请在“文档”中新建或选择专用文件夹。Chrome 只显示文件夹名称。</p>
+      <p id="directory"></p>
+      <div class="row"><button id="choose">选择目录</button><button id="retry">授权并补写</button><button id="testWrite">测试写入</button></div>
+      <p>目录选择立即生效。文件按本地日期命名为 YYYY-MM-DD.md，明文保存原文和译文。写入失败时在浏览器本地暂存，补写成功后删除暂存。</p>
+      <label><input type="checkbox" id="unique"> 当日相同原文和翻译方向只记一次</label>
+      <label><input type="checkbox" id="time"> 显示翻译时间</label>
+      <label><input type="checkbox" id="showEngine"> 显示翻译引擎</label>
+      <button id="discard">删除待写记录</button>
+      <p>勾选项需点击“保存设置”。关闭自动记录会暂停补写，不会删除已有文件或待写记录。</p>
+    </section>
+    <section>
+      <strong>已授权的网站</strong>
+      <p>撤销立即生效，已打开的网页请刷新。撤销 Google 翻译授权将暂停在线划词。</p>
+      <div id="origins"></div>
+    </section>
+    <section>
+      <strong>随手译</strong>
+      <p>在线翻译通过非公开接口发送原文，接口可能变更或限流。处理敏感资料请用本地翻译。</p>
+      <button id="reset">恢复默认设置</button>
+    </section>
+    <section>
+      <strong>收藏与单词本</strong>
+      <p>收藏保存在此浏览器，取消收藏也会删除相应备注。关闭收藏按钮不删除已有条目。</p>
+      <label><input id="favorites" type="checkbox"> 启用收藏按钮</label>
+      <label><input id="selectionStar" type="checkbox"> 划词卡片显示收藏</label>
+      <label><input id="ignoreCase" type="checkbox"> 新增时忽略英文大小写</label>
+      <label>默认掌握程度<select id="initialLevel"><option>未掌握</option><option>学习中</option><option>已掌握</option></select></label>
+      <label>每日词汇目标（1–200 条）<input type="number" id="dailyGoal" min="1" max="200" step="1" required></label>
+      <label>每日语法目标（1–64 题）<input type="number" id="quizGoal" min="1" max="64" step="1" required></label>
+      <label><input type="checkbox" id="reviewBadge"> 在扩展图标上显示今日计划剩余数量</label>
+      <p>按本地日期计算。逾期和到期词优先，再安排新词。重复复习同一条只计一次。完成计划后角标消失，不发送系统通知。</p>
+      <label><input id="keepOrigin" type="checkbox"> 新增划词收藏时保存来源网址（不含查询参数和片段）</label>
+      <label><input id="keepContext" type="checkbox"> 收藏英语单词时关联精读或网页原句（默认关闭）</label>
+      <p>每词最多 20 条，每句最多 500 字符。原句会进入单词本及已启用的明文备份。关闭只停止新增，不删除已有原句。敏感页面请勿开启。</p>
+      <label><input id="backupMd" type="checkbox"> 自动同步 Markdown</label>
+      <label><input id="backupJson" type="checkbox"> 自动备份 JSON</label>
+      <p>使用“翻译记录”中授权的目录，在 vocabulary 子目录生成明文快照。收藏变更会更新快照。关闭同步不会清除已有文件。</p>
+      <a href="book.html" target="_blank" rel="noopener">打开单词本 · 导入和导出</a>
+    </section>
+    <section id="dictionaryPanel">
+      <strong>本机英汉词典</strong>
+      <p>旧词库可继续使用。重新导入可加速拼写建议和中文反查。</p>
+      <p>支持未加密的 UTF-8 MDX 2.x（zlib 或无压缩）。仅提取文本，不加载图片、音频或脚本。</p>
+      <p>选择有权使用的 UTF-8 CSV，首行须为 <code>word,definition</code>。含逗号或换行的释义需用双引号包围。上限 64 MiB。</p>
+      <p>只查询默认词库。停用或移除默认库时会切换至其他已启用的词库。词库操作即时生效。</p>
+      <select id="dictList" aria-label="选择管理的词库" style="max-width:100%"></select>
+      <p id="dictInfo">正在读取词库…</p>
+      <input id="dictFile" type="file" accept=".csv,.mdx,text/csv" hidden>
+      <div class="row" style="flex-wrap:wrap"><button id="dictAdd">新增 CSV / MDX</button><button id="dictImport" disabled>重新导入</button><button id="dictDefault" disabled>设为默认</button><button id="dictToggle" disabled>停用</button><button id="dictRemove" disabled>移除</button></div>
+      <progress id="dictProgress" max="100" hidden aria-label="导入进度"></progress>
+      <p id="dictStatus" role="status"></p>
+      <label for="terms">本地专业术语（每行：英文术语 = 中文释义）</label>
+      <textarea id="terms" rows="6" maxlength="100000" spellcheck="false" placeholder="service account = 服务账号"></textarea>
+      <p>单独保存，精确查词时优先使用，不改写在线翻译。最多 1000 条。</p>
+      <button id="saveTerms" disabled>保存术语</button><small id="termsNotice" role="status"></small>
+      <p>词库仅保存在此浏览器。导入时请保持设置页打开。重新导入会重建索引，成功后替换旧词库。这里的操作立即生效，不会修改原文件和单词本。</p>
+    </section>
+    <footer><div id="status" role="status"></div><button id="undo">撤销修改</button><button id="save" class="primary">保存设置</button></footer>
+  </fieldset>
+  </main>
+</body>
+</html>
