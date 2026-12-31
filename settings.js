@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id);
+document.getElementById('ct2Id').textContent = chrome.runtime.id || '';
 const local = chrome.storage.local, session = chrome.storage.session;
 let directory, dirty = false, journalReady = false;
 const sections = Array.from(document.querySelectorAll('#panel > section'));
@@ -38,7 +39,7 @@ async function showPermissions() {
   }
 }
 $('panel').addEventListener('input',event => {
-  if (!event.target.closest('#dictionaryPanel')) { dirty = true; message('有未保存的更改'); }
+  if (event.target.id==='wordAssist' || !event.target.closest('#dictionaryPanel')) { dirty = true; message('有未保存的更改'); }
 });
 window.addEventListener('beforeunload',event => {
   if (dirty) { event.preventDefault(); event.returnValue = true; }
@@ -217,8 +218,30 @@ action('save', async () => {
   dirty = false;
   if (!journalReady) return '已保存常规设置，记录设置尚未就绪。';
   if ('backupMd' in patch || 'backupJson' in patch) return '已保存。单词本：'+(await bookRequest('sync')).sync;
-  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : '已保存。使用本地翻译。';
+  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : prefs.engine === 'transformers' ? '已保存。使用 Transformers.js 本地 AI 翻译。' : '已保存。使用本地翻译。';
 });
+$('testWebGPU').onclick = async () => {
+  const note = $('webgpuStatus');
+  note.textContent = '正在检测…';
+  const parts = [];
+  if (!navigator.gpu) {
+    parts.push('WebGPU 不可用（将自动回退 WASM）');
+  } else {
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      parts.push(adapter ? 'WebGPU 可用' : '未检测到 GPU 适配器（将回退 WASM）');
+    } catch {
+      parts.push('WebGPU 检测失败（将回退 WASM）');
+    }
+  }
+  try {
+    const rt = await fetch(chrome.runtime.getURL('vendor/transformers/transformers.min.js'), { method: 'HEAD' });
+    parts.push(rt.ok ? '运行库就绪' : '缺少 vendor/transformers/transformers.min.js');
+  } catch {
+    parts.push('缺少 vendor/transformers/transformers.min.js');
+  }
+  note.textContent = parts.join(' · ');
+};
 action('purge', async () => { await purge(); return '已清除会话缓存。已打开窗口中的文本仍可手动清空。'; });
 action('reset', async () => {
   if (!window.confirm('恢复默认设置、断开目录并删除待写记录和会话缓存？已有 Markdown 文件不变。')) return '已取消。';

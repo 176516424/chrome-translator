@@ -33,7 +33,7 @@ async function switchTask(mode) {
   $('submitLabel').textContent = dictionary ? '离线查词' : writing ? mode === 'proof' ? '检查英文' : '润色英文' : '翻译';
   input.placeholder = dictionary ? '英文单词、短语或中文释义…' : writing ? '输入英文句子…' : '输入或粘贴文字…';
   if (grammar) {
-    $('submitLabel').textContent='分析句子';
+    $('submitLabel').textContent='分析英文句子';
     input.placeholder='例如：The system sends a new certificate.';
   }
   reader.stop();
@@ -265,13 +265,13 @@ function changed() {
   render(null);
   if (workMode==='grammar') {
     $('pair').textContent='主谓宾 · 逐词分析';
-    return status('本地规则推测，点击单词查词与收藏。');
+    return status('仅支持完整英文句子，单词或短语请用「词典」。');
   }
   if (workMode==='dictionary') return status('仅查本地词库，未命中不会联网。');
   if (workMode !== 'translate') return status('仅在本机处理，不写入翻译记录。');
   $('submitLabel').textContent=preferDictionary()?'离线查词':'翻译';
   if (preferDictionary()) return status('短词优先查本地词库，未命中不会联网。');
-  status(engine === 'web' ? '提交时将发送原文至 Google。' : target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
+  status(engine === 'web' ? '提交时将发送原文至 Google。' : engine === 'ct2' ? '本机离线中英 · CTranslate2 CPU' : engine === 'transformers' ? '使用 Transformers.js 本地 AI 模型（WebGPU / WASM）。' : target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
   save();
 }
 function preferences() {
@@ -400,14 +400,15 @@ const errors = {
 function releaseModels() {
   for (const model of models.values()) model.destroy();
   models.clear();
+  if (typeof releaseTransformersModel === 'function') releaseTransformersModel();
 }
 window.addEventListener('pagehide', releaseModels);
 async function readGrammar(text,signal) {
-  if (!/[a-z]/i.test(text) || text.length>2000) throw new Error('请输入不超过 2000 字符的英文句子。');
-  const sentences=Array.from(new Intl.Segmenter('en',{granularity:'sentence'}).segment(text),s=>s.segment.trim()).filter(Boolean);
+  const sentences=readingSentences(text);
   const keys=[...new Set(text.toLowerCase().match(/[a-z]+(?:[-’'][a-z]+)*/g)||[])];
   const [index,{keepContext}]=await Promise.all([grammarIndex(keys).catch(()=>new Map()),chrome.storage.local.get({keepContext:false})]);
   signal.throwIfAborted();
+  for (const sentence of sentences) checkReadingSentence(sentence,index);
   const version=readingVersion;
   const colors={主语:'#3b82f6',谓语:'#ef4444',宾语:'#16a34a',间接宾语:'#059669',状语:'#a855f7',表语:'#f59e0b',宾补:'#d97706',介词短语:'#0d9488'};
   const info=document.createElement('div');
@@ -577,6 +578,8 @@ async function init() {
     render(draft?.source === source.value && draft?.target === target.value && (draft?.engine || 'native') === engine ? draft.last : null);
     if (preferDictionary()) { $('submitLabel').textContent='离线查词'; status('短词优先查本地词库，未命中不会联网。'); }
     else if (engine === 'web') status('网页翻译：提交时将发送原文至 Google。');
+    else if (engine === 'ct2') status('本机离线中英 · 首次使用请按设置页说明注册。');
+    else if (engine === 'transformers') status('Transformers.js 本地 AI：浏览器内 WebGPU / WASM 推理。');
     else if (!globalThis.Translator) status('当前环境不支持翻译，请检查 Chrome 版本和策略。', true);
     else status(target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
   } catch {

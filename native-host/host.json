@@ -1,0 +1,9 @@
+{
+  "name": "com.suishouyi.ct2",
+  "description": "Offline translation",
+  "type": "stdio",
+  "path": "C:\\works_kb\\chrome-translator\\native-host\\launch.cmd",
+  "allowed_origins": [
+    "chrome-extension://icengeihbfifpceddgfbphlblbegbefc/"
+  ]
+}

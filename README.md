@@ -162,7 +162,6 @@
 在扩展目录使用 Node.js 24 运行 `node --test tests/regression.cjs` 和 `node tests/layout.cjs`。后者默认使用 Windows Chrome，可用 CHROME_BIN 指定浏览器路径；使用临时配置和模拟扩展 API，不加载日常浏览器配置。
 
 发布前在真实扩展中验证首次授权、划词及取消、本地模型下载与复用、语音播放、Markdown 目录重授权与去重。布局测试不能替代这些步骤。
-
 ## 开源说明
 
 本项目以 [MIT License](LICENSE) 开源，可自由使用、修改、二次分发，包括商业用途；请保留版权声明。

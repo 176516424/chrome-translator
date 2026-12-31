@@ -11,8 +11,11 @@
     "https://*/*", "http://*/*"
   ],
   "permissions": [
-    "storage", "activeTab", "scripting", "contextMenus", "alarms"
+    "storage", "activeTab", "scripting", "contextMenus", "alarms", "unlimitedStorage", "nativeMessaging"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",

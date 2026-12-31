@@ -10,11 +10,11 @@ async function selectionConfig(url) {
   if (!prefs.selection || !['https:','http:'].includes(page.protocol) || excluded(page.hostname,prefs.exclusions)) return null;
   const origin = `${page.protocol}//${page.hostname}/*`;
   const granted = (await chrome.permissions.getAll()).origins.includes(origin);
-  const local = excluded(page.hostname,prefs.localSites) || prefs.engine === 'native';
+  const local = excluded(page.hostname,prefs.localSites) || prefs.engine !== 'web';
   delete prefs.localSites;
   delete prefs.exclusions;
   if (prefs.doubleLookup) prefs.instant=false;
-  return { ...prefs, engine:local ? 'native' : 'web', granted };
+  return { ...prefs, engine:['ct2','minidict'].includes(prefs.engine) ? 'ct2' : local ? 'native' : 'web', granted };
 }
 async function syncSelection() {
   const prefs = await chrome.storage.local.get(selectionDefaults);
@@ -27,7 +27,7 @@ async function syncSelection() {
     else await chrome.scripting.registerContentScripts(scripts);
   } else if (old) await chrome.scripting.unregisterContentScripts({ids:[scriptId]});
   await chrome.contextMenus.removeAll();
-  if (prefs.selection && prefs.menu) chrome.contextMenus.create({ id:menuId, title:`随手译 · ${prefs.engine === 'native' ? '本地翻译' : 'Google 翻译（限定站点使用本地）'}`,
+  if (prefs.selection && prefs.menu) chrome.contextMenus.create({ id:menuId, title:`随手译 · ${prefs.engine === 'web' ? 'Google 翻译（限定站点使用本地）' : '本地翻译'}`,
     contexts:['selection'], documentUrlPatterns:['http://*/*','https://*/*'] });
 }
 let syncing = Promise.resolve();
@@ -61,7 +61,7 @@ chrome.contextMenus.onClicked.addListener((info,tab) => {
 });
 const requests = new Map();
 chrome.runtime.onMessage.addListener((msg,sender,reply) => {
-  if (!['selection-config','selection-web','selection-cancel','selection-dictionary','selection-words'].includes(msg.type) || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return;
+  if (!['selection-config','selection-ct2','selection-web','selection-cancel','selection-dictionary','selection-words'].includes(msg.type) || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return;
   const key = `${sender.tab.id}:${sender.documentId}:${msg.requestId}`;
   if (msg.type === 'selection-cancel') {
     requests.get(key)?.abort();
@@ -82,11 +82,11 @@ chrome.runtime.onMessage.addListener((msg,sender,reply) => {
       if (!prefs?.granted || !(prefs.bubble || prefs.doubleLookup || prefs.hoverLookup)) throw new Error('请先授权本站划词。');
       return {record:await queryDictionary(msg.text,task.signal)};
     }
-    if (!prefs || prefs.engine !== 'web' || (msg.page && (!prefs.granted || prefs.source!==msg.source || prefs.target!==msg.target)) ||
+    if (!prefs || prefs.engine !== (msg.type === 'selection-ct2' ? 'ct2' : 'web') || (msg.page && (!prefs.granted || prefs.source!==msg.source || prefs.target!==msg.target)) ||
         (msg.instant && (!prefs.granted || !prefs.instant)) ||
         (msg.reading && (!prefs.granted || !prefs.bubble || prefs.instant))) throw new Error('设置已更改，请重新选择。');
     if (typeof msg.text !== 'string' || msg.text.length > 12000) throw new Error('请分段选择文字。');
-    const record = await translateWeb(msg.text,prefs.source,prefs.target,{
+    const record = await (prefs.engine === 'ct2' ? translateCT2 : translateWeb)(msg.text,prefs.source,prefs.target,{
       background:true,signal:AbortSignal.any([task.signal,AbortSignal.timeout(28000)]),status(){},render(){}
     });
     return { record };

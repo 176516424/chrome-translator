@@ -266,11 +266,45 @@ async function dictionaryCandidates(key,zh,signal) {
   if(!zh) return spellingMatches(key,hits);
   return rankChinese(hits);
 }
+// Optional local helper. Keep normal lookup usable on machines without a host.
+let wordQueue=Promise.resolve(), wordPort, wordIdle;
+function nativeWords(word,signal) {
+  const call=()=>new Promise(resolve=>{
+    if(signal?.aborted)return resolve(null);
+    clearTimeout(wordIdle);
+    const port=wordPort ||= chrome.runtime.connectNative('com.suishouyi.ct2');
+    const timeout=setTimeout(fail,12000);
+    function fail(){ void chrome.runtime.lastError; finish(null); }
+    function finish(reply){
+      clearTimeout(timeout);
+      port.onMessage.removeListener(finish);
+      port.onDisconnect.removeListener(fail);
+      signal?.removeEventListener('abort',fail);
+      if(!reply || reply.error){wordPort=null;port.disconnect();resolve(null);return;}
+      wordIdle=setTimeout(()=>{wordPort=null;port.disconnect();},30000);
+      resolve(reply);
+    }
+    port.onMessage.addListener(finish);
+    port.onDisconnect.addListener(fail);
+    signal?.addEventListener('abort',fail,{once:true});
+    try {port.postMessage({action:'words',word});} catch {fail();}
+  });
+  wordQueue=wordQueue.then(call).catch(()=>null);
+  return wordQueue;
+}
 async function queryDictionary(text,signal) {
   const key=dictionaryKey(text);
   const exact=await exactDictionary(key);
   if(exact) return exact;
-  for(const candidate of baseForms(key)) {
+  let assist;
+  if (/^[a-z]{2,32}$/.test(key) && globalThis.chrome?.runtime?.connectNative &&
+      (await chrome.storage.local.get({wordAssist:false})).wordAssist) {
+    assist=await nativeWords(key,signal);
+    signal?.throwIfAborted();
+  }
+  const forms=new Set(baseForms(key));
+  if(assist?.lemma && assist.lemma!==key)forms.add(assist.lemma);
+  for(const candidate of forms) {
     signal?.throwIfAborted();
     const found=await exactDictionary(candidate);
     if(found) return {...found,pair:`词形还原 → ${candidate}`};
@@ -278,5 +312,10 @@ async function queryDictionary(text,signal) {
   const reverse=/\p{Script=Han}/u.test(key);
   if(!reverse && !/^[a-z]{3,32}$/.test(key)) return;
   const choices=await dictionaryCandidates(key,reverse,signal);
+  for(const word of assist?.suggestions || []) {
+    signal?.throwIfAborted();
+    if(choices.length>=10)break;
+    if(!choices.includes(word) && await exactDictionary(word))choices.push(word);
+  }
   if(choices.length) return {choices,reverse,pair:reverse?'中文反查 · 最多 20 项':'未命中 · 你是不是想查'};
 }

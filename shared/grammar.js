@@ -13,7 +13,7 @@ for (const [pos,words] of Object.entries({
   if (!grammarLexicon.has(word)) grammarLexicon.set(word,[]);
   grammarLexicon.get(word).push(pos);
 }
-for (const word of 'say tell know think believe hope expect explain show notice discover agree assume suspect understand remember decide realize hear see prove promise ensure admit announce learn warn suggest inform indicate mean trust prefer ask wonder doubt understand predict finish repair arrive leave wait live design develop complete approve break choose meet teach sing speak study'.split(' ')) {
+for (const word of 'say tell know think believe hope expect explain show notice discover agree assume suspect understand remember decide realize hear see prove promise ensure admit announce learn warn suggest inform indicate mean trust prefer ask wonder doubt understand predict finish repair arrive leave wait live sleep fly jump walk swim smile rain shine bark sit stand travel dance drive move turn call design develop complete approve break choose meet teach sing speak study'.split(' ')) {
   if (!grammarLexicon.has(word)) grammarLexicon.set(word,['动词']);
 }
 for (const word of 'engineer manager colleague customer software developer company boy girl student man woman person people child car letter package document report problem task team project plan machine device password update'.split(' ')) {
@@ -154,6 +154,32 @@ function simpleClause(tokens) {
   return {tokens,pattern:passive?pattern+' · 疑似被动':pattern,...predicateDetails(chain,passive,linking)};
 }
 
+// Gate reading only: vocabulary classification also calls analyzeEnglish on phrases.
+function readingSentences(text) {
+  if (!text.trim() || text.length>2000) throw Error('请输入不超过 2000 字符的英文句子。');
+  if (/[^a-z0-9\s.,?!:;“”‘’"'()\-–—…%$，。！？：；]/i.test(text) || /(?:https?:\/\/|www\.)/i.test(text)) {
+    throw Error('仅支持英文句子，请移除其他语言、网址或特殊符号。');
+  }
+  const parts=new Intl.Segmenter('en',{granularity:'sentence'}).segment(text);
+  return Array.from(parts,s=>s.segment.trim()).filter(Boolean);
+}
+function checkReadingSentence(sentence,index) {
+  const words=(sentence.match(/[a-z]+(?:[-’'][a-z]+)*/gi)||[]).map(w=>grammarWord(w,index));
+  const invalid=()=>{throw Error('未识别到完整英文句子。单词或短语请用「词典」。');};
+  if (words.length<2) invalid();
+  const subject=/^(i|you|we|they|he|she|it|this|that|there|who)$/;
+  const finite=words.some(({key,lemma,types},i)=>{
+    const prev=words[i-1];
+    if (/^(?:i|you|we|they|he|she|it|that|there|who|what)[’'](?:m|re|s|ve|d|ll)$/.test(key) || /^(?:do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must)n[’']t$/.test(key)) return true;
+    if (prev && ['冠词','限定词','介词'].includes(prev.pos) && !subject.test(prev.key)) return false;
+    if (/^(am|is|are|was|were|has|have|had|do|does|did)$/.test(key) || types.includes('情态动词')) return true;
+    if (/^(been|being)$/.test(key) || (key.endsWith('ing') && key!==lemma)) return false;
+    if (!i) return types.includes('动词') && !types.includes('名词') && key===lemma;
+    if (types.includes('动词')) return !types.includes('名词') || subject.test(prev.key) || key!==lemma;
+    return !types.length && /(?:ed|s)$/.test(key) && (subject.test(prev.key) || prev.types.includes('名词'));
+  });
+  if (!finite) invalid();
+}
 function analyzeEnglish(sentence,index=new Map()) {
   const tokens=(sentence.match(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi)||[]).map(text=>grammarWord(text,index));
   const uncertain={tokens,pattern:'结构待确认'};

@@ -1,4 +1,4 @@
-const speechDefaults = { speechEnabled:true, autoOriginal:false, autoTranslation:false,
+const speechDefaults = { speechEngine:'system', kittenVoice:'Jasper', speechEnabled:true, autoOriginal:false, autoTranslation:false,
   speechRate:'1', speechVolume:'100', englishVoice:'', englishAccent:'en-US', chineseVoice:'' };
 
 function localVoices() {
@@ -33,7 +33,14 @@ function speechChunks(text) {
 
 function createReader(notify) {
   const synth = globalThis.speechSynthesis;
-  let current, utterance, generation = 0, timer;
+  let current, utterance, generation = 0, timer, audio;
+  function releaseAudio() {
+    if (!audio) return;
+    audio.onended = audio.onerror = null;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio = null;
+  }
   function mark(button) {
     if (current) {
       current.textContent = current.dataset.idle;
@@ -48,6 +55,7 @@ function createReader(notify) {
   }
   function stop() {
     generation++;
+    releaseAudio();
     clearTimeout(timer);
     mark(null);
     if (utterance) {
@@ -60,8 +68,7 @@ function createReader(notify) {
     stop();
     notify('');
     if (toggle || !prefs.speechEnabled || !items.length) return;
-    if (!synth || !globalThis.SpeechSynthesisUtterance) return notify('当前页面不支持原生语音。');
-    if (synth.speaking || synth.pending) return notify('页面正在朗读，请稍后再试。');
+    if (synth?.speaking || synth?.pending) return notify('页面正在朗读，请稍后再试。');
     const token = generation;
     const queue = items.flatMap(item => {
       let lang = speechLanguage(item.code,item.text);
@@ -74,7 +81,7 @@ function createReader(notify) {
         pause:i===parts.length-1 ? item.pause||0 : 0
       }));
     });
-    let index = 0, played = false;
+    let index = 0, played = false, fallback = false;
     const deadline = Date.now() + 2000;
     function next() {
       if (token !== generation) return;
@@ -86,6 +93,44 @@ function createReader(notify) {
       const {text,lang,button,rate,strict,onstart,onpause,pause} = queue[index];
       if (current !== button) mark(button);
       const base = lang.split('-')[0];
+      function advance() {
+        if (token !== generation) return;
+        index++;
+        if (pause > 0 && index < queue.length) {
+          onpause?.();
+          timer = setTimeout(next,pause);
+        } else next();
+      }
+      if (base === 'en' && !strict && prefs.speechEngine === 'kitten' && !fallback) {
+        notify('KittenTTS · 正在本机合成…');
+        function retry(error) {
+          if (token !== generation || fallback) return;
+          releaseAudio();
+          fallback = true;
+          notify(`KittenTTS：${error.message} 尝试系统语音。`);
+          next();
+        }
+        chrome.runtime.sendMessage({type:'kitten-speech',text,voice:prefs.kittenVoice || 'Jasper'}).then(reply=>{
+          if (token !== generation) return;
+          if (!reply?.wav) throw Error(reply?.error || '未收到音频。');
+          const player = audio = new Audio('data:audio/wav;base64,' + reply.wav);
+          player.volume = Number(prefs.speechVolume ?? 100)/100;
+          player.playbackRate = Math.min(2,Math.max(.5,Number(rate || prefs.speechRate) || 1));
+          player.onended = ()=>{ releaseAudio(); advance(); };
+          player.onerror = ()=>retry(Error('音频播放失败。'));
+          return player.play().then(()=>{
+            if (token !== generation || audio !== player) return;
+            played = true;
+            notify('');
+            onstart?.();
+          });
+        }).catch(retry);
+        return;
+      }
+      if (!synth || !globalThis.SpeechSynthesisUtterance) {
+        mark(null);
+        return notify('当前页面不支持系统语音。');
+      }
       const voices = localVoices().filter(v => v.lang.split(/[-_]/)[0] === base);
       if (!voices.length && Date.now() < deadline) { timer = setTimeout(next,100); return; }
       const preferred = !strict && (base === 'en' ? prefs.englishVoice : base === 'zh' ? prefs.chineseVoice : '');
@@ -107,11 +152,7 @@ function createReader(notify) {
       u.onend = () => {
         if (token !== generation) return;
         utterance = null;
-        index++;
-        if (pause > 0 && index < queue.length) {
-          onpause?.();
-          timer = setTimeout(next,pause);
-        } else next();
+        advance();
       };
       u.onerror = () => {
         if (token !== generation) return;

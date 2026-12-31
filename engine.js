@@ -8,10 +8,14 @@ darkMedia.addEventListener('change', () => applyTheme(themeChoice));
 applyTheme();
 
 function selectedEngine(value) {
-  return value === 'native' ? 'native' : 'web';
+  if (value === 'minidict' || value === 'ct2') return 'ct2';
+  return value === 'native' || value === 'transformers' ? value : 'web';
 }
 
 async function translateText(text, source, target, ui, engine = 'web') {
-  if (selectedEngine(engine) === 'native') return translateNative(text, source, target, ui);
+  const mode = selectedEngine(engine);
+  if (mode === 'ct2') return translateCT2(text,source,target,ui);
+  if (mode === 'native') return translateNative(text, source, target, ui);
+  if (mode === 'transformers') return translateTransformers(text, source, target, ui);
   return translateWeb(text, source, target, ui);
 }

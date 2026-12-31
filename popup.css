@@ -55,7 +55,7 @@ body:not(.window) #input,body:not(.window) #output{height:auto}
 body{width:420px;padding:14px 16px}
 header{gap:6px;margin-bottom:12px}
 header img{width:28px;margin-right:3px}
-header select{margin-left:auto;color:var(--accent);font-size:13px;padding:5px 6px}
+header select{margin-left:auto;color:var(--accent);font-size:13px;padding:5px 6px;min-width:0;max-width:128px}
 header button,section button{padding:5px 8px;background:transparent}
 main,form{display:grid;gap:10px;min-width:0}
 main{grid-template-columns:minmax(0,1fr)}

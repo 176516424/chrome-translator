@@ -6,6 +6,8 @@
   <link rel="stylesheet" href="shared/theme.css">
   <link rel="stylesheet" href="settings.css">
   <script defer src="native-engine.js"></script>
+  <script defer src="transformers-engine.js"></script>
+  <script defer src="ct2-engine.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="journal.js"></script>
   <script defer src="speech.js"></script>
@@ -23,9 +25,13 @@
   <fieldset disabled id="panel">
     <h1 id="heading">常规设置</h1>
     <section>
-      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option></select></label>
+      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option><option value="ct2">离线中英 CPU</option><option value="transformers">Transformers.js 本地 AI</option></select></label>
+      <p>离线中英：首次运行 native-host/register.cmd，输入扩展 ID：<code id="ct2Id"></code>。</p>
+      <label>Transformers.js 模型<select id="transformersModel"><option value="opus-mt">OPUS-MT 中英轻量模型（推荐）</option><option value="nllb-200">NLLB-200 多语言模型</option></select></label>
+      <label>Transformers.js 推理设备<select id="transformersDevice"><option value="auto">自动（WebGPU 优先，回退 WASM）</option><option value="webgpu">仅 WebGPU</option><option value="wasm">仅 WASM (CPU)</option></select></label>
+      <div class="row"><button type="button" id="testWebGPU">检测 WebGPU 与离线资源</button><small id="webgpuStatus" role="status"></small></div>
       <p>网页翻译会在提交时将原文发送给 Google，无需密钥。非公开接口可能限流或变更。敏感内容请选择本地翻译。</p>
-      <p>本地翻译首次使用可能需要下载模型。两个引擎不会自动互相切换。</p>
+      <p>Transformers.js 本地 AI 完全在浏览器内运行（WebGPU / WASM），离线使用需将运行库与 ONNX 模型放入 <code>vendor/</code> 目录。</p>
     </section>
     <section>
       <label>默认原文语言<select id="source"><option value="auto">自动识别</option></select></label>
@@ -38,8 +44,10 @@
       <button id="purge">清除会话缓存并关闭保留</button>
     </section>
     <section>
-      <strong>Chrome 原生语音</strong>
-      <p>只使用本机语音。缺少对应语言时，请在系统设置中安装语音包。两项自动朗读都开启时，先读原文再读译文。</p>
+      <strong>本机离线朗读</strong>
+      <label>英文朗读引擎<select id="speechEngine"><option value="system">系统语音</option><option value="kitten">KittenTTS 离线 CPU（美式）</option></select></label>
+      <label>KittenTTS 音色<select id="kittenVoice"><option>Jasper</option><option>Bella</option><option>Luna</option><option>Bruno</option><option>Rosie</option><option>Hugo</option><option>Kiki</option><option>Leo</option></select></label>
+      <p>KittenTTS 与离线中英共用本机注册，首次合成需要加载模型。中文、严格口音对照及合成失败时使用系统本地语音。两项自动朗读都开启时，先读原文再读译文。</p>
       <label><input id="speechEnabled" type="checkbox"> 启用朗读</label>
       <label><input id="autoOriginal" type="checkbox"> 翻译后自动朗读原文</label>
       <label><input id="autoTranslation" type="checkbox"> 翻译后自动朗读译文</label>
@@ -116,6 +124,8 @@
     </section>
     <section id="dictionaryPanel">
       <strong>本机英汉词典</strong>
+      <label><input type="checkbox" id="wordAssist"> 启用本机增强查词（需注册离线中英，保存设置生效）</label>
+      <p>已启用词库精确未命中时，尝试英文原形、拼写纠错和相似词。仅显示词库能查到的建议。</p>
       <p>旧词库可继续使用。重新导入可加速拼写建议和中文反查。</p>
       <p>支持未加密的 UTF-8 MDX 2.x（zlib 或无压缩）。仅提取文本，不加载图片、音频或脚本。</p>
       <p>选择有权使用的 UTF-8 CSV，首行须为 <code>word,definition</code>。含逗号或换行的释义需用双引号包围。上限 64 MiB。</p>

@@ -140,11 +140,11 @@
           const label=`${index+1} / ${parts.length}`;
           const target=rows[index].translation;
           note.textContent=`翻译中 · ${label}`;
-          if (web) {
+          if (web || prefs.engine === 'ct2') {
             const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
             const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
             signal.addEventListener('abort',abort,{once:true});
-            const reply=await send({type:'selection-web',reading:true,text:part,requestId})
+            const reply=await send({type:web?'selection-web':'selection-ct2',reading:true,text:part,requestId})
               .finally(()=>signal.removeEventListener('abort',abort));
             if (!reply?.record) throw new Error(reply?.error || '翻译失败。');
             target.textContent=reply.record.result;
@@ -210,11 +210,11 @@
             return;
           }
           record=reply.record;
-        } else if (web && !proof) {
+        } else if ((web || prefs.engine === 'ct2') && !proof) {
           const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
           const abort = () => send({type:'selection-cancel',requestId}).catch(() => {});
           signal.addEventListener('abort',abort,{once:true});
-          const response = await send({type:'selection-web',text,instant,requestId})
+          const response = await send({type:web?'selection-web':'selection-ct2',text,instant,requestId})
             .finally(() => signal.removeEventListener('abort',abort));
           if (!response?.record) throw new Error(response?.error || '翻译失败，请稍后再试。');
           record = response.record;

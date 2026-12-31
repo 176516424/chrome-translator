@@ -127,6 +127,24 @@ test('grammar quiz: persisted separately and unavailable to web content',async()
   assert.equal((await ctx.processBook({action:'quizStats'},sender)).scores.p1.attempts,1);
   assert.deepEqual([...store.keys()],['grammarQuiz']);
 });
+test('grammar: only accept English sentences in reading mode',()=>{
+  const {readingSentences,checkReadingSentence}=environment(['dictionary/database.js','shared/grammar.js']);
+  function validate(text) {
+    const sentences=readingSentences(text);
+    for (const sentence of sentences) checkReadingSentence(sentence,new Map());
+    return sentences.length;
+  }
+  for (const text of ['你好','I like 苹果。','hello','hello world','good morning','a new certificate',
+    'in the morning','to read books','running fast','Bonjour le monde.','Hola mundo!',
+    '1234','https://example.com','I work. Hello.', 'I work. 你好。','x'.repeat(2001)]) {
+    assert.throws(()=>validate(text),/英文句子/,text);
+  }
+  for (const text of ['I work','She runs.',"I'm ready.",'Are you ready?', 'Please open the door.',
+    'The system sends a new certificate.', 'The certificate has been renewed.', 'I have 2 cats.']) {
+    assert.equal(validate(text),1,text);
+  }
+  assert.equal(validate('I study English. She likes it.'),2);
+});
 test('grammar: clause patterns, context and conservative fallback',()=>{
   const {analyzeEnglish}=environment(['dictionary/database.js','shared/grammar.js']);
   const index=new Map([['he',['名词']],['certificate',['名词','动词']]]);
@@ -671,3 +689,96 @@ test('speech: strict UK/US accent comparison, custom rate and shadowing pause ca
   assert.equal(finished,1);
   assert.equal(note,'');
 });
+
+test('transformers engine: selection, worker progress, cancellation and missing runtime error', async () => {
+  class FakeWorker {
+    constructor(url, opts) {
+      this.url = url;
+      this.opts = opts;
+      this.listeners = { message: [], error: [] };
+      FakeWorker.instances.push(this);
+    }
+    addEventListener(type, fn) { this.listeners[type]?.push(fn); }
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn);
+    }
+    postMessage(data) {
+      FakeWorker.lastMessage = data;
+      const emit = payload => this.listeners.message.forEach(fn => fn({ data: { id: data.id, ...payload } }));
+      if (data.text === 'fail') {
+        queueMicrotask(() => emit({ status: 'error', message: '未找到本地 Transformers.js 运行库' }));
+        return;
+      }
+      if (data.text === 'hang') return;
+      queueMicrotask(() => {
+        emit({ status: 'progress', progress: 50 });
+        emit({ status: 'update', output: '你好' });
+        emit({ status: 'complete', output: '你好' });
+      });
+    }
+    terminate() { this.terminated = true; }
+  }
+  FakeWorker.instances = [];
+
+  const ctx = environment(['native-engine.js', 'google-engine.js', 'transformers-engine.js', 'engine.js'], {
+    Worker: FakeWorker,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { documentElement: { dataset: {} } },
+    chrome: { runtime: { getURL: p => `chrome-extension://test/${p}` } }
+  });
+
+  assert.equal(ctx.selectedEngine('web'), 'web');
+  assert.equal(ctx.selectedEngine('native'), 'native');
+  assert.equal(ctx.selectedEngine('transformers'), 'transformers');
+  assert.equal(ctx.selectedEngine('unknown'), 'web');
+
+  const statuses = [];
+  const chunks = [];
+  let rendered = '';
+  let confirmed = 0;
+  const res = await ctx.translateText('Hello', 'en', 'zh', {
+    signal: new AbortController().signal,
+    status: s => statuses.push(s),
+    append: c => chunks.push(c),
+    render: t => { rendered = t; },
+    confirm: (_label, fn) => { confirmed++; return fn(); }
+  }, 'transformers');
+
+  assert.equal(confirmed, 1);
+  assert.equal(FakeWorker.lastMessage.modelPreset, 'opus-mt');
+  assert.equal(FakeWorker.lastMessage.device, 'auto');
+  assert.equal(FakeWorker.lastMessage.src_lang, 'eng_Latn');
+  assert.equal(FakeWorker.lastMessage.tgt_lang, 'zho_Hans');
+  assert.equal(res.result, '你好');
+  assert.equal(rendered, '你好');
+  assert.deepEqual(chunks, ['你好']);
+  assert(statuses.some(s => s.includes('50%')));
+
+  // Second call reuses ready state without confirm prompt
+  await ctx.translateText('Hello', 'en', 'zh', {
+    signal: new AbortController().signal,
+    status() {}, append() {}, render() {},
+    confirm: () => { throw new Error('should not confirm again'); }
+  }, 'transformers');
+
+  // Cancellation terminates worker
+  const ac = new AbortController();
+  const pending = ctx.translateText('hang', 'en', 'zh', {
+    signal: ac.signal,
+    status() {}, append() {}, render() {}
+  }, 'transformers');
+  ac.abort();
+  await assert.rejects(pending);
+  assert.equal(FakeWorker.instances.at(-1).terminated, true);
+
+  // Missing runtime error propagates cleanly
+  await assert.rejects(
+    ctx.translateText('fail', 'en', 'zh', {
+      signal: new AbortController().signal,
+      status() {}, append() {}, render() {}
+    }, 'transformers'),
+    /Transformers\.js/
+  );
+});
+
+
