@@ -19,6 +19,21 @@ SYMBOLS = ('$;:,.!?¡¿—…\"«»“” ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 IDS = {s: i for i, s in enumerate(SYMBOLS)}
 
 
+def _ascii_espeak_data(src):
+    """espeak-ng cannot open data under a non-ASCII path; mirror it once to an ASCII cache."""
+    if str(src).isascii():
+        return str(src)
+    import shutil
+    src = Path(src)
+    dst = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'suishouyi-espeak-data'
+    stamp = dst / '.source'
+    if not stamp.is_file() or stamp.read_text(encoding='utf-8') != str(src):
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst)
+        stamp.write_text(str(src), encoding='utf-8')
+    return str(dst)
+
+
 @lru_cache(maxsize=1)
 def runtime():
     import numpy as np
@@ -26,10 +41,11 @@ def runtime():
     import espeakng_loader as loader
     from phonemizer.backend import EspeakBackend
     from phonemizer.backend.espeak.wrapper import EspeakWrapper
-    os.environ['ESPEAK_DATA_PATH'] = loader.get_data_path()
+    data = _ascii_espeak_data(loader.get_data_path())
+    os.environ['ESPEAK_DATA_PATH'] = data
     EspeakWrapper.set_library(loader.get_library_path())
     if hasattr(EspeakWrapper, 'set_data_path'):
-        EspeakWrapper.set_data_path(loader.get_data_path())
+        EspeakWrapper.set_data_path(data)
     phones = EspeakBackend('en-us', with_stress=True, preserve_punctuation=True)
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 2

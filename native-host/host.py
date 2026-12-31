@@ -18,8 +18,9 @@ def model(pair):
     import ctranslate2
     import sentencepiece
     path = ROOT / 'models' / pair
-    return (ctranslate2.Translator(str(path / 'model'), device='cpu', compute_type='int8'),
-            sentencepiece.SentencePieceProcessor(model_file=str(path / 'sentencepiece.model')))
+    # Load the SentencePiece model from bytes: its C++ reader cannot open non-ASCII Windows paths.
+    sp = sentencepiece.SentencePieceProcessor(model_proto=(path / 'sentencepiece.model').read_bytes())
+    return (ctranslate2.Translator(str(path / 'model'), device='cpu', compute_type='int8'), sp)
 
 
 def translate(data):
@@ -39,7 +40,11 @@ def translate(data):
             if cut < mid // 2:
                 cut = mid
             return segment(body[:cut]) + (' ' if pair == 'zh_en' else '') + segment(body[cut:])
-        result = tr.translate_batch([tokens], beam_size=4, max_decoding_length=512)[0]
+        # Opus-MT expects the Simplified Chinese target token and a closing </s>; without
+        # them the decoder loops on a few tokens instead of producing a real translation.
+        if pair == 'en_zh':
+            tokens = ['>>cmn_Hans<<'] + tokens
+        result = tr.translate_batch([tokens + ['</s>']], beam_size=4, max_decoding_length=512)[0]
         return ''.join(result.hypotheses[0]).replace('▁', ' ').strip()
 
     return {'result': re.sub(r'\S(?:[^\r\n]*\S)?', lambda m: segment(m[0]), text)}

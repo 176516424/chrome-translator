@@ -1,0 +1,6 @@
+# Offline native-host runtime (large local artifacts provisioned by local-model-console)
+native-host/python/
+native-host/packages/
+native-host/tools-packages/
+native-host/speech-packages/
+native-host/models/
