@@ -7,6 +7,7 @@
 //   node scripts/provision-transformers.mjs --dtypes=q8,fp32  # both precisions
 //   node scripts/provision-transformers.mjs --only=runtime  # only the browser runtime (~22 MB)
 //   node scripts/provision-transformers.mjs --force         # re-download everything
+//   node scripts/provision-transformers.mjs --verify        # offline: check vendor/MANIFEST.json sha256 only
 //
 // Everything lands in vendor/ and is ignored by git (see .gitignore); vendor/MANIFEST.json
 // records bytes + sha256 of every provisioned file so a fresh clone can be verified.
@@ -17,8 +18,8 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync, statSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,11 +66,13 @@ export const MODELS = ['Xenova/opus-mt-en-zh', 'Xenova/opus-mt-zh-en'];
 
 const IDLE_TIMEOUT_MS = 45000; // abort a stalled fetch transfer instead of hanging forever
 const ATTEMPTS = 4;
+const PROGRESS_STEP = 5; // percent between progress lines on the fetch path
 
 export function parseArgs(argv) {
-  const opts = { only: 'all', dtypes: ['q8'], force: false, concurrency: 4 };
+  const opts = { only: 'all', dtypes: ['q8'], force: false, concurrency: 4, verify: false };
   for (const arg of argv) {
     if (arg === '--force') opts.force = true;
+    else if (arg === '--verify') opts.verify = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg.startsWith('--only=')) opts.only = arg.slice('--only='.length);
     else if (arg.startsWith('--dtypes=')) opts.dtypes = [...new Set(arg.slice('--dtypes='.length).split(',').filter((d) => d in ONNX_FILES))];
@@ -131,7 +134,7 @@ function parseHeadHeaders(raw) {
   return headers;
 }
 
-function headersToMeta(headers) {
+export function headersToMeta(headers) {
   if (!headers || !Object.keys(headers).length) return {};
   // content-length describes the *encoded* body when content-encoding is set; never compare it to decoded bytes.
   const encoded = Boolean(headers['content-encoding']);
@@ -169,27 +172,38 @@ async function probeRemote(url) {
   }
 }
 
-function downloadWithCurl(url, tmp) {
+function downloadWithCurl(url, tmp, label, allowResume = true) {
   return new Promise((resolve, reject) => {
-    const child = spawn(CURL, [
+    const existing = allowResume && existsSync(tmp) ? statSync(tmp).size : 0;
+    const args = [
       '-sS', '-L', '-f',
       '--retry', '2', '--retry-delay', '2',
       '--connect-timeout', '25',
       '--speed-time', '45', '--speed-limit', '1024',
-      '-o', tmp, url,
-    ], { windowsHide: true });
+    ];
+    if (existing > 0) {
+      if (label) log(`  … ${label} 从 ${mb(existing)} 续传`);
+      args.push('-C', '-');
+    }
+    args.push('-o', tmp, url);
+    const child = spawn(CURL, args, { windowsHide: true });
     let stderr = '';
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`curl 退出码 ${code}${stderr ? `：${stderr.trim().slice(-200)}` : ''}`));
+      if (code === 0) return resolve();
+      // curl 33 = resume/range not satisfiable (server refused Range or file already complete): restart clean once.
+      if (existing > 0 && (code === 33 || /416|range|resume/i.test(stderr))) {
+        return rm(tmp, { force: true }).then(() => downloadWithCurl(url, tmp, label, false)).then(resolve, reject);
+      }
+      reject(new Error(`curl 退出码 ${code}${stderr ? `：${stderr.trim().slice(-200)}` : ''}`));
     });
   });
 }
 
-async function downloadWithFetch(url, tmp, label) {
+export async function downloadWithFetch(url, tmp, label, { fetchImpl = fetch, logImpl = log } = {}) {
+  const existing = existsSync(tmp) ? statSync(tmp).size : 0;
   const controller = new AbortController();
   let idle = null;
   const touch = () => {
@@ -198,12 +212,22 @@ async function downloadWithFetch(url, tmp, label) {
   };
   touch();
   try {
-    const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
+    // Resume from an interrupted .part when one exists; servers may answer 206 (resume) or 200 (full body).
+    const res = await fetchImpl(url, {
+      headers: existing > 0 ? { Range: `bytes=${existing}-` } : undefined,
+      signal: controller.signal,
+      redirect: 'follow',
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const append = existing > 0 && res.status === 206;
+    if (append && label) logImpl(`  … ${label} 从 ${mb(existing)} 续传`);
+    const start = append ? existing : 0;
     // Progress percentage is only trustworthy for identity-encoded responses.
-    const total = res.headers.get('content-encoding') ? 0 : Number(res.headers.get('content-length')) || 0;
-    const out = createWriteStream(tmp);
-    let bytes = 0;
+    const encoded = Boolean(res.headers.get('content-encoding'));
+    const length = Number(res.headers.get('content-length')) || 0;
+    const total = !encoded && length > 0 ? start + length : 0;
+    const out = createWriteStream(tmp, { flags: append ? 'a' : 'w' });
+    let bytes = start;
     let lastPrinted = 0;
     try {
       const reader = res.body.getReader();
@@ -215,17 +239,21 @@ async function downloadWithFetch(url, tmp, label) {
         if (!out.write(value)) await once(out, 'drain');
         if (total > 0) {
           const pct = Math.min(100, Math.floor((bytes / total) * 100));
-          if (pct >= lastPrinted + 25) {
-            lastPrinted = pct - (pct % 25);
-            log(`  … ${label} ${lastPrinted}%`);
+          if (pct >= lastPrinted + PROGRESS_STEP) {
+            lastPrinted = pct - (pct % PROGRESS_STEP);
+            logImpl(`  … ${label} ${lastPrinted}% (${mb(bytes)} / ${mb(total)})`);
           }
         }
       }
       out.end();
       await once(out, 'finish');
     } catch (error) {
-      out.destroy();
-      await rm(tmp, { force: true });
+      // Keep the partial file so the next attempt can resume from it.
+      await new Promise((resolve) => {
+        out.end(() => resolve());
+        out.once('error', resolve);
+        out.once('close', resolve);
+      });
       throw error;
     }
   } finally {
@@ -233,26 +261,24 @@ async function downloadWithFetch(url, tmp, label) {
   }
 }
 
-async function downloadOnce(url, dest, label) {
+export async function downloadOnce(url, dest, label, { useCurl = HAS_CURL, fetchImpl = fetch, logImpl = log } = {}) {
   await mkdir(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
-  await rm(tmp, { force: true });
-  if (HAS_CURL) await downloadWithCurl(url, tmp);
-  else await downloadWithFetch(url, tmp, label);
-  const bytes = (await stat(tmp)).size;
-  await rm(dest, { force: true });
-  await rename(tmp, dest);
-  return bytes;
+  if (useCurl) await downloadWithCurl(url, tmp, label);
+  else await downloadWithFetch(url, tmp, label, { fetchImpl, logImpl });
+  // Verification and rename happen in downloadOne after the bytes pass size/sha256 checks.
+  return (await stat(tmp)).size;
 }
 
 async function downloadOne({ url, dest, label }) {
   const started = Date.now();
   const remote = await probeRemote(url);
+  const tmp = `${dest}.part`;
   let lastError = null;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      const done = existsSync(dest) ? (await stat(dest)).size : 0;
-      if (done > 0) {
+      if (existsSync(dest)) {
+        const done = (await stat(dest)).size;
         const okSize = remote.size ? done === remote.size : true;
         const okHash = remote.sha256 ? (await sha256File(dest)) === remote.sha256 : true;
         if (okSize && okHash) {
@@ -261,16 +287,41 @@ async function downloadOne({ url, dest, label }) {
         }
         await rm(dest, { force: true });
       }
-      const bytes = await downloadOnce(url, dest, label);
-      if (remote.size && bytes !== remote.size) throw new Error(`大小不符：${bytes} ≠ ${remote.size}`);
-      if (remote.sha256) {
-        const actual = await sha256File(dest);
-        if (actual !== remote.sha256) throw new Error(`sha256 不符：${actual} ≠ ${remote.sha256}`);
+      // A .part left by an interrupted run is reused; promote it directly if it is already complete.
+      if (existsSync(tmp) && remote.size) {
+        const partBytes = (await stat(tmp)).size;
+        if (partBytes > remote.size) {
+          await rm(tmp, { force: true });
+        } else if (partBytes === remote.size) {
+          const okHash = remote.sha256 ? (await sha256File(tmp)) === remote.sha256 : true;
+          if (okHash) {
+            await rm(dest, { force: true });
+            await rename(tmp, dest);
+            log(`  ok  ${label} (${mb(partBytes)}, 复用已下载的 .part)`);
+            return { bytes: partBytes, skipped: false };
+          }
+          await rm(tmp, { force: true });
+        }
       }
+      const bytes = await downloadOnce(url, dest, label);
+      if (remote.size && bytes !== remote.size) {
+        if (bytes > remote.size) await rm(tmp, { force: true });
+        throw new Error(`大小不符：${bytes} ≠ ${remote.size}`);
+      }
+      if (remote.sha256) {
+        const actual = await sha256File(tmp);
+        if (actual !== remote.sha256) {
+          await rm(tmp, { force: true });
+          throw new Error(`sha256 不符：${actual} ≠ ${remote.sha256}`);
+        }
+      }
+      await rm(dest, { force: true });
+      await rename(tmp, dest);
       log(`  ok  ${label} (${mb(bytes)}, ${((Date.now() - started) / 1000).toFixed(1)}s)`);
       return { bytes, skipped: false };
     } catch (error) {
       lastError = error;
+      if (/HTTP 416/.test(error.message)) await rm(tmp, { force: true });
       if (attempt < ATTEMPTS) log(`  !   ${label} 第 ${attempt} 次失败：${error.message}，重试…`);
       await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
@@ -309,11 +360,55 @@ export async function writeManifest(opts) {
   return dest;
 }
 
+export async function verifyManifest() {
+  const manifestPath = path.join(VENDOR, 'MANIFEST.json');
+  const failures = [];
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  } catch (error) {
+    return { ok: false, checked: 0, failures: [`无法读取 ${rel(manifestPath)}：${error.message}`] };
+  }
+  const files = Array.isArray(manifest.files) ? manifest.files : [];
+  if (!files.length) failures.push(`${rel(manifestPath)} 中没有任何文件记录`);
+  for (const entry of files) {
+    const dest = path.join(ROOT, entry.path);
+    if (!existsSync(dest)) {
+      failures.push(`${entry.path}：文件缺失`);
+      continue;
+    }
+    const info = await stat(dest);
+    if (entry.bytes != null && info.size !== entry.bytes) {
+      failures.push(`${entry.path}：大小不符（${info.size} ≠ ${entry.bytes}）`);
+      continue;
+    }
+    if (entry.sha256) {
+      const actual = await sha256File(dest);
+      if (actual !== String(entry.sha256).toLowerCase()) {
+        failures.push(`${entry.path}：sha256 不符（${actual} ≠ ${entry.sha256}）`);
+      }
+    }
+  }
+  return { ok: failures.length === 0, checked: files.length, failures };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   if (opts.help) {
-    log('用法：node scripts/provision-transformers.mjs [--only=runtime|models|all] [--dtypes=q8|fp32|q8,fp32] [--force] [--concurrency=4]');
+    log('用法：node scripts/provision-transformers.mjs [--only=runtime|models|all] [--dtypes=q8|fp32|q8,fp32] [--force] [--concurrency=4] [--verify]');
+    log('  --verify  不联网，仅按 vendor/MANIFEST.json 校验已安装文件的 sha256');
     return;
+  }
+  if (opts.verify) {
+    const result = await verifyManifest();
+    for (const failure of result.failures) console.error(`  ✗ ${failure}`);
+    if (result.ok) {
+      log(`校验通过：${result.checked} 个文件全部匹配 ${rel(path.join(VENDOR, 'MANIFEST.json'))}`);
+      return true;
+    }
+    console.error(`校验失败：${result.failures.length} 个文件不符（共 ${result.checked} 项）`);
+    process.exitCode = 1;
+    return false;
   }
   const plan = buildPlan(opts);
   log(`目标目录：${VENDOR}（下载器：${HAS_CURL ? 'curl' : 'fetch'}）`);

@@ -291,6 +291,7 @@ $('testWebGPU').onclick = async () => {
   const webgpu = await checkPreset(optional.files);
   parts.push(webgpu.ok ? `${optional.label}就绪` : `${optional.label}未安装（可选）`);
   if (!runtimeReady || !modelsReady) parts.push('可在扩展目录运行 node scripts/provision-transformers.mjs 补齐');
+  if (!webgpu.ok) parts.push('WebGPU（fp32）可选：运行 node scripts/provision-transformers.mjs --dtypes=fp32 安装，--verify 可离线校验已装文件');
   note.textContent = parts.join(' · ');
 };
 action('purge', async () => { await purge(); return '已清除会话缓存。已打开窗口中的文本仍可手动清空。'; });
