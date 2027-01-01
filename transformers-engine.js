@@ -16,6 +16,8 @@ let transformersWorker = null;
 let transformersReady = false;
 let transformersBackend = '';
 let transformersTaskSeq = 0;
+let transformersFirstConfirmDone = false;
+let transformersWarmupScheduled = false;
 
 function releaseTransformersModel() {
   if (transformersWorker) {
@@ -52,9 +54,9 @@ function detectTransformersLanguage(text) {
   throw new Error('无法自动识别原文语言，请手动选择原文语言。');
 }
 
-function runTransformersWorker(payload, ui) {
+function runTransformersWorker(payload, ui = {}) {
   const { signal } = ui;
-  signal.throwIfAborted();
+  if (signal) signal.throwIfAborted();
   const id = ++transformersTaskSeq;
 
   return new Promise((resolve, reject) => {
@@ -68,7 +70,7 @@ function runTransformersWorker(payload, ui) {
     let streamed = '';
     let lastStatus = '';
     const status = (text) => {
-      if (text === lastStatus) return;
+      if (text === lastStatus || typeof ui.status !== 'function') return;
       lastStatus = text;
       ui.status(text);
     };
@@ -76,12 +78,12 @@ function runTransformersWorker(payload, ui) {
     const cleanup = () => {
       worker.removeEventListener('message', onMessage);
       worker.removeEventListener('error', onError);
-      signal.removeEventListener('abort', onAbort);
+      if (signal) signal.removeEventListener('abort', onAbort);
     };
 
+    // Abort keeps the worker and its pipeline cache intact; late messages are ignored by id mismatch.
     const onAbort = () => {
       cleanup();
-      releaseTransformersModel();
       reject(signal.reason || new DOMException('Aborted', 'AbortError'));
     };
 
@@ -103,10 +105,14 @@ function runTransformersWorker(payload, ui) {
         transformersReady = true;
         transformersBackend = msg.backend || '';
         const backendLabel = msg.backend === 'webgpu' ? 'WebGPU' : msg.backend === 'wasm' ? 'WASM' : '本地';
-        status(`Transformers.js (${backendLabel}) 模型就绪，正在翻译…`);
+        status(`Transformers.js (${backendLabel}) 模型已就绪${payload.action === 'warmup' ? '' : '，正在翻译…'}`);
+        if (payload.action === 'warmup') {
+          cleanup();
+          resolve('');
+        }
       } else if (msg.status === 'update') {
         streamed += msg.output || '';
-        ui.append(msg.output || '');
+        ui.append?.(msg.output || '');
       } else if (msg.status === 'complete') {
         transformersReady = true;
         if (msg.backend) transformersBackend = msg.backend;
@@ -118,7 +124,7 @@ function runTransformersWorker(payload, ui) {
       }
     };
 
-    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
     worker.addEventListener('message', onMessage);
     worker.addEventListener('error', onError);
     worker.postMessage({ id, ...payload });
@@ -180,9 +186,44 @@ function translateTransformers(text, source, target, ui) {
       return { from, to, pair, result };
     };
 
-    if (!transformersReady && typeof ui.confirm === 'function') {
+    // Keep the first-translation consent exactly once; warm-up already loaded local runtime + weights,
+    // so confirming proceeds immediately with no cold start.
+    if (!transformersFirstConfirmDone && typeof ui.confirm === 'function') {
+      transformersFirstConfirmDone = true;
       return ui.confirm('Transformers.js 本地 AI', execute);
     }
     return execute();
   });
+}
+
+// One-shot idle warm-up: preload the local runtime + ONNX pipeline (~1.5 s after popup opens)
+// so the first translation has no WASM cold start. No network access occurs.
+const TRANSFORMERS_WARMUP_DELAY = 1500;
+
+function triggerTransformersWarmup() {
+  if (transformersReady) return;
+  const area = globalThis.chrome?.storage?.local;
+  if (typeof area?.get !== 'function') return;
+  // Popup only: settings.html and other extension pages do not have #output.
+  if (typeof document === 'undefined' || !document.getElementById?.('output')) return;
+  return Promise.resolve()
+    .then(() => area.get({ engine: 'local' }))
+    .then((prefs) => {
+      if (prefs?.engine !== 'transformers' || transformersReady) return;
+      return getTransformersPrefs(({ modelPreset, device }) => {
+        if (transformersReady) return;
+        runTransformersWorker({ action: 'warmup', modelPreset, device }, {
+          status: (text) => {
+            const el = document.getElementById?.('status');
+            if (el) el.textContent = text;
+          },
+        }).catch(() => {});
+      });
+    })
+    .catch(() => {});
+}
+
+if (!transformersWarmupScheduled && typeof globalThis.setTimeout === 'function') {
+  transformersWarmupScheduled = true;
+  globalThis.setTimeout(triggerTransformersWarmup, TRANSFORMERS_WARMUP_DELAY);
 }
