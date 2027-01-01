@@ -11,8 +11,11 @@
     "https://*/*", "http://*/*"
   ],
   "permissions": [
-    "storage", "activeTab", "scripting", "contextMenus", "alarms", "unlimitedStorage", "nativeMessaging"
+    "storage", "activeTab", "scripting", "contextMenus", "alarms", "unlimitedStorage", "nativeMessaging", "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "popup.html?sidepanel"
+  },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },

@@ -23,6 +23,23 @@ def model(pair):
     return (ctranslate2.Translator(str(path / 'model'), device='cpu', compute_type='int8'), sp)
 
 
+def health():
+    import importlib.util
+    def has(*modules):
+        return all(importlib.util.find_spec(name) is not None for name in modules)
+    models = ROOT / 'models'
+    ct2_ok = has('ctranslate2', 'sentencepiece') and all(
+        (models / pair / name).exists()
+        for pair in ('en_zh', 'zh_en')
+        for name in ('model', 'sentencepiece.model')
+    )
+    kitten_ok = has('onnxruntime', 'phonemizer', 'espeakng_loader') and (
+        models / 'kitten-tts-nano-0.8' / 'config.json'
+    ).is_file()
+    words_ok = has('simplemma', 'symspellpy', 'rapidfuzz')
+    return {'ok': True, 'ct2': ct2_ok, 'kitten': kitten_ok, 'words': words_ok}
+
+
 def translate(data):
     pair = data.get('pair')
     text = data.get('text')
@@ -64,7 +81,9 @@ def main():
             return
         try:
             data = json.loads(payload.decode('utf-8'))
-            if data.get('action') == 'words':
+            if data.get('action') == 'health':
+                reply = health()
+            elif data.get('action') == 'words':
                 from offline_tools import words
                 reply = words(data)
             elif data.get('action') == 'speech':

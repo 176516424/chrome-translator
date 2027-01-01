@@ -152,7 +152,7 @@ test('grammar: clause patterns, context and conservative fallback',()=>{
     ['The system crashed.','S + V'],['We renewed the certificate.','S + V + O'],
     ['The certificate is valid.','S + V + C'],['He sent me an email.','S + V + IO + DO'],
     ['We found the configuration incorrect.','S + V + O + C'],
-    ['If it fails, we restart it.','结构待确认']
+    ['Had the server failed, we would have restarted it.','结构待确认']
   ]) assert.equal(analyzeEnglish(sentence,index).pattern,pattern,sentence);
   const {tokens}=analyzeEnglish('The system records all authentication records.');
   assert.equal(tokens[2].lemma,'record');
@@ -197,6 +197,31 @@ test('grammar: separate relative and object clauses without dropping or reorderi
     assert.equal(a.tokens.map(t=>t.text).join(' '),text.slice(0,-1));
   }
   assert.equal(analyzeEnglish('I know that the person who left was right.').pattern,'结构待确认');
+});
+test('grammar: adverbial, compound, zero-that, questions, core and phrases',()=>{
+  const {analyzeEnglish}=environment(['dictionary/database.js','shared/grammar.js']);
+  const lead=analyzeEnglish('Although the server crashed, the team recovered the data.');
+  assert.equal(lead.clause?.type,'状语从句');
+  assert.equal(lead.tense,'一般过去时');
+  assert.equal(lead.core?.subject,'the team');
+  assert.equal(lead.core?.predicate,'recovered');
+  const trail=analyzeEnglish('The client rejects the connection because the certificate expired.');
+  assert.equal(trail.clause?.type,'状语从句');
+  assert.equal(trail.core?.predicate,'rejects');
+  const compound=analyzeEnglish('The server crashed and the team fixed the issue.');
+  assert.equal(compound.clause?.type,'并列分句');
+  const zeroThat=analyzeEnglish('We believe the certificate has been renewed.');
+  assert.equal(zeroThat.clause?.type,'宾语从句');
+  assert.match(zeroThat.clause?.note,/省略/);
+  const q1=analyzeEnglish('Did the system send a new certificate?');
+  assert.match(q1.pattern,/^疑问句/);
+  assert.equal(q1.tense,'一般过去时');
+  assert.equal(q1.tokens.map(t=>t.text).join(' '),'Did the system send a new certificate');
+  const q2=analyzeEnglish('Is the certificate valid?');
+  assert.match(q2.pattern,/^疑问句.*S \+ V \+ C/);
+  assert.equal(q2.voice,'系表结构');
+  const ph=analyzeEnglish('The service depends on a valid certificate in order to verify requests.');
+  assert.deepEqual([...ph.phrases.map(p=>p.phrase)],['depend on','in order to']);
 });
 test('grammar: classify without a dictionary, preserve multiple dictionary labels',()=>{
   const ctx=environment(['dictionary/database.js','shared/grammar.js']);
@@ -779,6 +804,51 @@ test('transformers engine: selection, worker progress, cancellation and missing 
     }, 'transformers'),
     /Transformers\.js/
   );
+});
+
+test('speech: KittenTTS prefetches next chunk while current plays', async () => {
+  const calls = [];
+  const players = [];
+  class FakeAudio {
+    constructor(src) { this.src = src; this.volume = 1; this.playbackRate = 1; players.push(this); }
+    play() { return Promise.resolve(); }
+    pause() {}
+    removeAttribute() {}
+  }
+  const chrome = {
+    runtime: {
+      sendMessage: async (msg) => {
+        calls.push(msg.text);
+        return { wav: 'UklGRg==' };
+      }
+    }
+  };
+  const ctx = environment(['speech.js'], { Audio: FakeAudio, chrome, speechSynthesis: { getVoices: () => [], speaking: false, pending: false } });
+  const btn1 = { textContent: 'A', dataset: {}, setAttribute() {} };
+  const btn2 = { textContent: 'B', dataset: {}, setAttribute() {} };
+  let finished = 0;
+  ctx.createReader(() => {}).play([
+    { code: 'en', text: 'First sentence.', button: btn1 },
+    { code: 'en', text: 'Second sentence.', button: btn2 },
+  ], { speechEnabled: true, speechEngine: 'kitten', kittenVoice: 'Jasper', speechVolume: '100', speechRate: '1' }, () => finished++);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(calls, ['First sentence.', 'Second sentence.']);
+  assert.equal(players.length, 1);
+  assert.equal(finished, 0);
+  players[0].onended();
+  await new Promise(r => setImmediate(r));
+  assert.equal(players.length, 2);
+  assert.equal(calls.length, 2);
+  players[1].onended();
+  assert.equal(finished, 1);
+});
+
+test('manifest: side_panel default_path points to existing page', () => {
+  const manifest = JSON.parse(read('manifest.json'));
+  assert(manifest.permissions.includes('sidePanel'));
+  const target = (manifest.side_panel?.default_path || '').split('?')[0];
+  assert(target && fs.existsSync(path.resolve(__dirname,'..',target)));
 });
 
 

@@ -20,6 +20,7 @@ const check = `<script>
 window.addEventListener('load',()=>setTimeout(async()=>{
   const el=document.documentElement;
   const windowMode=location.search==='?window';
+  const sidePanelMode=location.search==='?sidepanel';
   let ok=true;
   if(document.querySelector('#panel')){
     const buttons=document.querySelectorAll('nav button');
@@ -139,7 +140,7 @@ window.addEventListener('load',()=>setTimeout(async()=>{
     input.value='hello '.repeat(200);input.dispatchEvent(new Event('input'));
     const result=document.getElementById('output');result.textContent='测试'.repeat(300);
     const left=input.getBoundingClientRect(),right=result.getBoundingClientRect();
-    ok=!document.querySelector('#mode')?.disabled && (windowMode?right.left>left.right:right.top>left.bottom && document.body.offsetHeight<=600);
+    ok=!document.querySelector('#mode')?.disabled && (windowMode?right.left>left.right:sidePanelMode?document.body.classList.contains('sidepanel')&&right.top>left.bottom:right.top>left.bottom && document.body.offsetHeight<=600);
     const api={availability:async()=> 'available',create:async()=>({
       proofread:async()=>({correctedInput:'He goes.',corrections:[{startIndex:3,endIndex:5,correction:'goes'},{startIndex:5,endIndex:5,correction:'.'}]}),
       rewrite:async()=> 'He is going.'
@@ -182,7 +183,7 @@ window.addEventListener('load',()=>setTimeout(async()=>{
     ok &&= get('dictBack').disabled && get('dictHistory').disabled;
     window.queryDictionary=async text=>({from:'en',to:'zh',pair:'词典',result:'测试释义',brief:'测试'});
     await form.onsubmit(new Event('submit'));
-    ok &&= result.textContent==='测试释义' && !document.querySelector('#dictRow').hidden && (windowMode || document.body.offsetHeight<=600);
+    ok &&= result.textContent==='测试释义' && !document.querySelector('#dictRow').hidden && (windowMode || sidePanelMode || document.body.offsetHeight<=600);
     window.queryDictionary=async()=>undefined;
     await form.onsubmit(new Event('submit'));
     ok &&= !result.textContent && document.querySelector('#status').textContent.includes('未命中');
@@ -218,7 +219,7 @@ window.addEventListener('load',()=>setTimeout(async()=>{
     document.querySelector('[data-task=proof]').click();
     input.value='He go';input.dispatchEvent(new Event('input'));
     await form.onsubmit(new Event('submit'));
-    ok &&= result.textContent==='He goes.' && (windowMode || document.body.offsetHeight<=600);
+    ok &&= result.textContent==='He goes.' && (windowMode || sidePanelMode || document.body.offsetHeight<=600);
     document.querySelector('#suggestions button')?.click();
     ok &&= input.value==='He goes';
     document.querySelector('#accept').click();
@@ -232,7 +233,7 @@ window.addEventListener('load',()=>setTimeout(async()=>{
   el.dataset.report=[ok&&!el.dataset.failure&&el.scrollWidth<=innerWidth,el.scrollWidth,document.body.offsetHeight,document.querySelector('#panel')?.disabled,el.dataset.failure,document.querySelectorAll('nav button').length,document.querySelector('#status')?.textContent].join(':');
 },600));</script>`;
 try {
-  for(const [file,width,query] of [['popup',420,''],['popup',940,'?window'],['settings',960,''],['settings',480,''],['book',960,''],['book',480,'']]) {
+  for(const [file,width,query] of [['popup',420,''],['popup',420,'?sidepanel'],['popup',940,'?window'],['settings',960,''],['settings',480,''],['book',960,''],['book',480,'']]) {
     const html = fs.readFileSync(path.join(root,file+'.html'),'utf8').replace('<head>',`<head><base href="${pathToFileURL(root+path.sep).href}">${stub}`).replace('</body>',check+'</body>');
     const fixture=path.join(temp,file+'.html');
     fs.writeFileSync(fixture,html);

@@ -25,7 +25,18 @@ def _ascii_espeak_data(src):
         return str(src)
     import shutil
     src = Path(src)
-    dst = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'suishouyi-espeak-data'
+    candidates = [
+        os.environ.get('LOCALAPPDATA'),
+        os.environ.get('PROGRAMDATA'),
+        os.environ.get('PUBLIC'),
+        os.environ.get('TEMP'),
+        os.environ.get('TMP'),
+        (os.environ.get('SystemDrive') or 'C:') + '\\',
+    ]
+    dst = next((Path(base) / 'suishouyi-espeak-data' for base in candidates
+                if base and str(Path(base) / 'suishouyi-espeak-data').isascii()), None)
+    if dst is None:
+        raise RuntimeError('No ASCII cache directory available for espeak-ng data.')
     stamp = dst / '.source'
     if not stamp.is_file() or stamp.read_text(encoding='utf-8') != str(src):
         shutil.rmtree(dst, ignore_errors=True)

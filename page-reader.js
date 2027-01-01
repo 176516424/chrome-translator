@@ -7,22 +7,46 @@
   const modes=['双语','原文','译文'];
   const selector='p,h1,h2,h3,h4,h5,h6,li,blockquote,figcaption,dd,dt,article,div';
   const skip='nav,header,footer,aside,form,button,textarea,input,select,script,style,noscript,pre,code,kbd,samp,svg,math,iframe,dialog,[role="navigation"],[role="menu"],[role="textbox"],[role="button"],[contenteditable],[hidden],[aria-hidden="true"],[translate="no"],.notranslate';
+  const blockSkip='nav,header,footer,aside,form,button,textarea,input,select,script,style,noscript,pre,svg,math,iframe,dialog,[role="navigation"],[role="menu"],[role="textbox"],[role="button"],[contenteditable],[hidden],[aria-hidden="true"],[translate="no"],.notranslate';
   let session,epoch=0;
   const cache=new Map();
+  function extractProtected(el) {
+    if (!el.querySelector('code,kbd,samp')) return {sourceText:el.innerText.trim(),codeTokens:[]};
+    const codeTokens=[];
+    let buf='';
+    const walk=node=>{
+      if (node.nodeType===3) {buf+=node.nodeValue;return;}
+      if (node.nodeType!==1) return;
+      if (node.matches('code,kbd,samp')) {
+        const raw=node.textContent;
+        if (raw) {buf+=`[[CODE${codeTokens.length}]]`;codeTokens.push(raw);}
+        return;
+      }
+      if (node.tagName==='BR') {buf+='\n';return;}
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(el);
+    return {sourceText:buf.replace(/\r/g,'').replace(/[ \t]+/g,' ').trim(),codeTokens};
+  }
+  function restoreProtected(text,tokens) {
+    if (!tokens.length) return text;
+    return text.replace(/\[\[\s*CODE\s*(\d+)\s*\]\]/gi,(_,idx)=>tokens[Number(idx)] ?? '');
+  }
   function collect() {
     const rows=[];
     let chars=0,scanned=0,limited=false;
     for (const el of document.body.querySelectorAll(selector)) {
-      if (++scanned>10000 || rows.length>=160) {limited=true;break;}
+      if (++scanned>10000 || rows.length>=400) {limited=true;break;}
       if (!(el instanceof HTMLElement) || el.isContentEditable || el.closest(skip+',a') || el.shadowRoot ||
-          el.querySelector(selector+','+skip+',video,audio,canvas,table,ul,ol,section') ||
+          el.querySelector(selector+','+blockSkip+',video,audio,canvas,table,ul,ol,section') ||
           !el.checkVisibility({visibilityProperty:true,opacityProperty:true})) continue;
       const text=el.innerText.trim();
       if (!/\p{L}/u.test(text) || (el.matches('div') && text.length<24)) continue;
-      if (text.length>12000 || chars+text.length>60000) {limited=true;continue;}
+      if (text.length>12000 || chars+text.length>180000) {limited=true;continue;}
       if (el.querySelector('a')?.innerText.trim()===text) continue;
+      const {sourceText,codeTokens}=extractProtected(el);
       chars+=text.length;
-      rows.push({el,text});
+      rows.push({el,text,sourceText,codeTokens,index:rows.length});
     }
     return {rows,chars,limited};
   }
@@ -50,6 +74,7 @@
     if (!session) return;
     session.controller.abort();
     session.observer.disconnect();
+    session.viewportObserver?.disconnect();
     for (const row of session.rows) {restore(row);row.host?.remove();}
     session.toolbar.remove();
     session=null;
@@ -133,20 +158,74 @@
     }};
     const start=button(prefs.engine==='web'?'发送至 Google 并翻译':'开始本地翻译',async()=>{
       start.disabled=true;
-      let done=0;
+      const rowMap=new Map(rows.map(r=>[r.el,r]));
+      const pending=[];
+      let draining=false,done=0;
+      const enqueue=row=>{
+        if (!row || row.queued || row.done || !row.el.isConnected) return;
+        row.queued=true;
+        pending.push(row);
+        pending.sort((a,b)=>a.index-b.index);
+      };
+      const drain=async()=>{
+        if (draining) return;
+        draining=true;
+        try {
+          while (pending.length) {
+            signal.throwIfAborted();
+            const row=pending.shift();
+            if (!row.el.isConnected || row.el.innerText.trim()!==row.text) continue;
+            note.textContent=`翻译中 · 已完成 ${done} / 共 ${rows.length} 段`;
+            const rawResult=await translate(row.sourceText,prefs,ui);
+            signal.throwIfAborted();
+            insert(row,restoreProtected(rawResult,row.codeTokens),mode);
+            row.done=true;
+            done++;
+          }
+          note.textContent=done<rows.length
+            ? `已翻译当前视野 ${done} / ${rows.length} 段 · 向下滚动自动继续`
+            : `已处理 ${done} / ${rows.length} 段${limited?' · 页面较长，部分内容已跳过':''}`;
+        } catch (error) {if (!signal.aborted) note.textContent=`已处理 ${done} 段 · ${error.message}`;}
+        finally {draining=false;}
+      };
       try {
         const live=await send({type:'selection-config'});
         if (!live?.granted || ['engine','source','target'].some(k=>live[k]!==prefs[k])) throw new Error('设置已变化，请关闭后重开。');
-        for (const row of rows) {
-          signal.throwIfAborted();
-          if (!row.el.isConnected || row.el.innerText.trim()!==row.text) continue;
-          note.textContent=`翻译中 · ${done+1} / ${rows.length}`;
-          const result=await translate(row.text,prefs,ui);
-          signal.throwIfAborted();
-          insert(row,result,mode);
-          done++;
-        }
-        note.textContent=`已处理 ${done} / ${rows.length} 段${limited?' · 页面较长，部分内容已跳过':''}`;
+        const margin=400;
+        const viewportObserver=typeof IntersectionObserver==='function'
+          ? new IntersectionObserver(entries=>{
+              if (signal.aborted) return;
+              let added=false;
+              for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                const row=rowMap.get(entry.target);
+                viewportObserver.unobserve(entry.target);
+                if (row && !row.queued && !row.done) {enqueue(row);added=true;}
+              }
+              if (added) void drain();
+            },{rootMargin:`${margin}px 0px`})
+          : null;
+        if (session) session.viewportObserver=viewportObserver;
+        const scanVisible=(startDrain=true)=>{
+          if (signal.aborted) return;
+          const viewHeight=window.innerHeight||800;
+          let added=false;
+          for (const row of rows) {
+            if (row.queued || row.done || !row.el.isConnected) continue;
+            const rect=row.el.getBoundingClientRect();
+            if (!viewportObserver || (rect.bottom>=-margin && rect.top<=viewHeight+margin)) {
+              viewportObserver?.unobserve(row.el);
+              enqueue(row);
+              added=true;
+            }
+          }
+          if (added && startDrain) void drain();
+        };
+        scanVisible(false);
+        if (viewportObserver) for (const row of rows) if (!row.queued && !row.done) viewportObserver.observe(row.el);
+        window.addEventListener('scroll',()=>scanVisible(true),{passive:true,signal});
+        window.addEventListener('resize',()=>scanVisible(true),{passive:true,signal});
+        await drain();
       } catch (error) {if (!signal.aborted) note.textContent=`已处理 ${done} 段 · ${error.message}`;}
       finally {start.hidden=true;}
     });
@@ -161,7 +240,7 @@
     });
     for (const row of rows) row.content=row.el.textContent;
     observer.observe(document.documentElement,{childList:true,characterData:true,subtree:true});
-    session={toolbar,controller,rows,observer};
+    session={toolbar,controller,rows,observer,viewportObserver:null};
     return true;
   }
   chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

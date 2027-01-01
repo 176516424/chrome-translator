@@ -430,6 +430,18 @@ async function readGrammar(text,signal) {
     }
     if (analysis.tense) explain(analysis,'');
     if (clause) explain(clause,`${clause.type} · ${clause.pattern} · `);
+    if (analysis.core && (clause || tokens.length>=6)) {
+      const coreEl=document.createElement('div');
+      coreEl.className='grammarCore';
+      coreEl.textContent=`主干：${analysis.core.subject} / ${analysis.core.predicate}${analysis.core.complement?' / '+analysis.core.complement:''}`;
+      output.append(coreEl);
+    }
+    if (analysis.phrases?.length) {
+      const phraseEl=document.createElement('div');
+      phraseEl.className='grammarPhrases';
+      phraseEl.textContent=`搭配：${analysis.phrases.map(p=>`${p.phrase}（${p.meaning}）`).join(' · ')}`;
+      output.append(phraseEl);
+    }
     const line=document.createElement('div');output.append(line);
     let group;
     const offsets=Array.from(sentence.matchAll(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi),m=>m.index);
@@ -552,10 +564,24 @@ $('copy').onclick = async () => {
     setTimeout(() => label.textContent = '复制',1600);
   } catch { status('请选中译文手动复制。', true); }
 };
-if (location.search === '?window') {
+const isSidePanel = location.search === '?sidepanel';
+const isWindow = location.search === '?window';
+if (isWindow) {
   document.body.classList.add('window');
   $('open').hidden = true;
 }
+if (isSidePanel) {
+  document.body.classList.add('sidepanel');
+  $('sidePanel').hidden = true;
+}
+if (!globalThis.chrome?.sidePanel?.open) $('sidePanel').hidden = true;
+$('sidePanel').onclick = async () => {
+  try {
+    const win = await chrome.windows.getCurrent();
+    await chrome.sidePanel.open({ windowId: win.id });
+    if (!isWindow && !isSidePanel) window.close();
+  } catch { status('无法打开侧边栏，请检查 Chrome 版本。', true); }
+};
 $('open').onclick = async () => {
   if (input.value && !remember && !window.confirm('未开启会话保留，独立窗口将以空白原文打开。继续吗？')) return;
   try {
@@ -615,7 +641,7 @@ async function prepareSite() {
     try {
       const reply=await chrome.tabs.sendMessage(tab.id,{type:'page-reader',origin:url.origin},{frameId:0});
       if (!reply?.opened) return status('请检查本站授权、排除域名及划词设置。',true);
-      window.close();
+      if (!isSidePanel && !isWindow) window.close();
     } catch { status('请刷新网页后重试，并检查本站是否已排除。',true); }
   };
   site.title = url.hostname;

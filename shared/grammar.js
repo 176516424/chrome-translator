@@ -4,9 +4,9 @@ for (const [pos,words] of Object.entries({
   冠词:'a an the',限定词:'my your his her its our their this that these those every each some any all no another many much',
   代词:'i you he she it we they me him us them somebody someone everyone something nothing',
   介词:'to at of for on with by from in into through about after before over under during between without',
-  连词:'and or but because if although while when unless',情态动词:'will would can could may might shall should must',
-  动词:'be have do send renew issue work record need investigate expire reject crash find give take make see get go come run check confirm deploy provide update install use configure create fail pass read write learn study like love eat play buy solve open close finish receive start stop change keep look seem become help support test discuss review encounter restart process connect request report sign validate verify fix cause allow require generate revoke want understand translate enjoy watch visit drink build manage develop',
-  名词:'work issue record system certificate request client server email month day time year week root cause problem configuration test report authentication connection deployment cat dog apple book student english teacher school team project file code computer user data error account service message meeting application software lesson job language',
+  连词:'and or but so yet because if although though while when unless',情态动词:'will would can could may might shall should must',
+  动词:'be have do send renew issue work record need investigate expire reject crash find give take make see get go come run check confirm deploy provide update install use configure create fail pass read write learn study like love eat play buy solve open close finish receive start stop change keep look seem become help support test discuss review encounter restart process connect request report sign validate verify fix cause allow require generate revoke want understand translate enjoy watch visit drink build manage develop recover remain depend focus trigger block apply contain prevent clear store encrypt protect retry',
+  名词:'work issue record system certificate request client server email month day time year week root cause problem configuration test report authentication connection deployment cat dog apple book student english teacher school team project file code computer user data error account service message meeting application software lesson job language token cache network response session memory database version feature stability window page storage encryption leak patch',
   形容词:'new old good bad important happy easy difficult available valid invalid incorrect successful ready quick beautiful small big red useful technical local',
   副词:'not very often always never already now yesterday tomorrow today here there well fast really just also'
 })) for (const word of words.split(' ')) {
@@ -180,27 +180,174 @@ function checkReadingSentence(sentence,index) {
   });
   if (!finite) invalid();
 }
+const grammarPhrases = [
+  ['in order to','为了'],['as soon as','一……就'],['as well as','以及'],['according to','根据'],
+  ['instead of','而不是'],['due to','由于'],['based on','基于'],['subject to','受制于'],
+  ['depend on','依赖'],['focus on','专注于'],['refer to','参考/指代'],['belong to','属于'],
+  ['consist of','由……组成'],['deal with','处理'],['lead to','导致'],['result in','导致'],
+  ['carry out','执行'],['find out','查明'],['set up','建立/配置'],['make sure','确保'],
+  ['take place','发生'],['at least','至少'],['in addition','此外'],['for example','例如'],
+  ['for instance','例如'],['in fact','事实上'],['in general','通常'],['on the other hand','另一方面'],
+  ['as a result','结果'],['even though','尽管'],['so that','以便'],['such as','例如'],
+  ['a lot of','许多'],['no longer','不再'],['used to','过去常常'],['take for granted','视为理所当然'],
+  ['in parallel','并行地']
+].map(([phrase,meaning])=>({phrase,meaning,parts:phrase.split(' ')}));
+function findPhrases(tokens) {
+  const found=[];
+  const keys=tokens.map(t=>t.key);
+  const lemmas=tokens.map(t=>t.lemma);
+  for (let i=0;i<tokens.length;i++) {
+    for (const item of grammarPhrases) {
+      const len=item.parts.length;
+      if (i+len>tokens.length) continue;
+      let match=true;
+      for (let j=0;j<len;j++) {
+        const target=item.parts[j];
+        if (keys[i+j]!==target && (j!==0 || lemmas[i+j]!==target)) {match=false;break;}
+      }
+      if (match) {
+        found.push({phrase:item.phrase,meaning:item.meaning,start:i,end:i+len-1});
+        break;
+      }
+    }
+  }
+  return found;
+}
+function extractCore(tokens) {
+  const pick=roles=>tokens.filter(t=>!t.clause && roles.includes(t.role)).map(t=>t.text).join(' ');
+  const subject=pick(['主语']);
+  const predicate=pick(['谓语']);
+  if (!subject || !predicate) return null;
+  const complement=pick(['间接宾语','宾语','表语','宾补']);
+  return {subject,predicate,complement};
+}
 function analyzeEnglish(sentence,index=new Map()) {
-  const tokens=(sentence.match(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi)||[]).map(text=>grammarWord(text,index));
-  const uncertain={tokens,pattern:'结构待确认'};
-  if (/[?,;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return uncertain;
-  const markers=tokens.flatMap((t,i)=>i && /^(who|which|that|whether)$/.test(t.key)?[i]:[]);
-  if (!markers.length) return simpleClause(tokens);
-  if (markers.length!==1 || tokens.length>100) return uncertain;
-  const at=markers[0], marker=tokens[at], before=tokens.slice(0,at), after=tokens.slice(at+1);
-  if (!after.length) return uncertain;
-  // Try each clause on copies so rejected splits cannot leak guessed roles.
+  const tokenize=text=>(text.match(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi)||[]).map(word=>grammarWord(word,index));
   const parse=words=>simpleClause(words.map(t=>({...t})));
-  const main=parse(before);
+  const finalize=result=>({...result,core:result.pattern==='结构待确认'?null:extractCore(result.tokens),phrases:findPhrases(result.tokens)});
+  const tokens=tokenize(sentence);
+  const uncertain={tokens,pattern:'结构待确认'};
+  if (/[;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return finalize(uncertain);
   const objectVerb=/^(say|tell|know|think|believe|hope|expect|explain|show|notice|discover|agree|assume|suspect|understand|remember|decide|realize|hear|see|prove|promise|ensure|admit|announce|learn|warn|suggest|inform|indicate|mean|trust|ask|wonder|doubt|predict|confirm|report|find|check)$/;
+  const subordinators=/^(although|though|because|when|while|if|unless|before|after|since|until)$/;
+  const coordinators=/^(and|but|so|yet)$/;
+  const commas=(sentence.match(/,/g)||[]).length;
+
+  // Yes/No questions: restore fronted auxiliary after the subject NP, parse, then restore original order.
+  if (sentence.trim().endsWith('?') && !commas) {
+    const first=tokens[0];
+    const isAux=first && (first.pos==='情态动词' || ['be','have','do'].includes(first.lemma));
+    if (isAux && tokens.length>=3) {
+      let subjEnd=1;
+      let sawHead=false;
+      while (subjEnd<tokens.length) {
+        const t=tokens[subjEnd];
+        const npPart=t.types.some(p=>['冠词','限定词','形容词','名词','代词','数词'].includes(p));
+        const pureVerb=t.types.some(p=>['动词','情态动词'].includes(p)) && !t.types.includes('名词');
+        if (pureVerb || !npPart) break;
+        if (sawHead && (t.types.includes('动词') || t.types.includes('形容词'))) break;
+        if (t.types.includes('名词') || t.types.includes('代词')) sawHead=true;
+        subjEnd++;
+      }
+      if (subjEnd>1 && sawHead) {
+        const reordered=[...tokens.slice(1,subjEnd).map((t,i)=>({...t,orig:i+1})),{...first,orig:0},...tokens.slice(subjEnd).map((t,i)=>({...t,orig:subjEnd+i}))];
+        const parsed=simpleClause(reordered);
+        if (parsed.verb) {
+          const restored=new Array(tokens.length);
+          for (const t of parsed.tokens) {const {orig,...rest}=t;restored[orig]=rest;}
+          restored[0].role='谓语';
+          if (restored[0].pos!=='情态动词') restored[0].pos='动词';
+          return finalize({...parsed,tokens:restored,pattern:`疑问句 · ${parsed.pattern}`,explanation:`一般疑问句（助动词 ${first.text} 提前）：${parsed.explanation}`});
+        }
+      }
+    }
+    return finalize(uncertain);
+  }
+  if (/\?/.test(sentence)) return finalize(uncertain);
+
+  // Leading adverbial clause with a single comma: "Although ..., main."
+  if (commas===1) {
+    const commaAt=sentence.indexOf(',');
+    const left=tokenize(sentence.slice(0,commaAt));
+    const right=tokenize(sentence.slice(commaAt+1));
+    if (left.length>=3 && right.length>=2 && subordinators.test(left[0].key)) {
+      const sub=parse(left.slice(1));
+      const main=parse(right);
+      if (sub.verb && main.verb) {
+        const lead={...left[0],pos:'连词',role:'引导词',clause:'状语从句'};
+        return finalize({
+          ...main,
+          tokens:[lead,...sub.tokens.map(t=>({...t,clause:'状语从句'})),...main.tokens],
+          clause:{...sub,type:'状语从句',note:`${left[0].text} 引导前置状语从句，修饰主句动作或状态。`}
+        });
+      }
+    }
+    // Optional comma before a single trailing coordinator/subordinator.
+    if (left.length>=2 && right.length>=3 && (subordinators.test(right[0].key) || coordinators.test(right[0].key))) {
+      const main=parse(left);
+      const sub=parse(right.slice(1));
+      if (main.verb && sub.verb) {
+        const isSub=subordinators.test(right[0].key);
+        const type=isSub?'状语从句':'并列分句';
+        const link={...right[0],pos:'连词',role:'引导词',clause:type};
+        return finalize({
+          ...main,
+          tokens:[...main.tokens,link,...sub.tokens.map(t=>({...t,clause:type}))],
+          clause:{...sub,type,note:isSub?`${right[0].text} 引导状语从句，补充主句条件、时间或原因。`:`${right[0].text} 连接两个并列分句。`}
+        });
+      }
+    }
+    return finalize(uncertain);
+  }
+  if (commas>1) return finalize(uncertain);
+
+  const markers=tokens.flatMap((t,i)=>i && /^(who|which|that|whether)$/.test(t.key)?[i]:[]);
+  if (!markers.length) {
+    // Trailing adverbial clause or compound sentence without comma.
+    const conjIdx=tokens.flatMap((t,i)=>i>=2 && i<tokens.length-2 && (subordinators.test(t.key) || coordinators.test(t.key))?[i]:[]);
+    if (conjIdx.length===1) {
+      const at=conjIdx[0], conj=tokens[at];
+      const left=parse(tokens.slice(0,at)), right=parse(tokens.slice(at+1));
+      if (left.verb && right.verb) {
+        const isSub=subordinators.test(conj.key);
+        const type=isSub?'状语从句':'并列分句';
+        const link={...conj,pos:'连词',role:'引导词',clause:type};
+        return finalize({
+          ...left,
+          tokens:[...left.tokens,link,...right.tokens.map(t=>({...t,clause:type}))],
+          clause:{...right,type,note:isSub?`${conj.text} 引导状语从句，补充主句条件、时间或原因。`:`${conj.text} 连接两个并列分句。`}
+        });
+      }
+    }
+    // Zero-that object clause: "We believe the certificate has been renewed."
+    for (let i=1;i<tokens.length-2;i++) {
+      if (!objectVerb.test(tokens[i].lemma)) continue;
+      const before=parse(tokens.slice(0,i+1));
+      const after=parse(tokens.slice(i+1));
+      if (before.verb && before.tokens.at(-1)?.role==='谓语' && after.verb) {
+        return finalize({
+          ...before,
+          pattern:'S + V + O',
+          tokens:[...before.tokens,...after.tokens.map(t=>({...t,clause:'宾语从句'}))],
+          clause:{...after,type:'宾语从句',note:`省略了引导词 that，从句整体作 ${before.verb} 的宾语。`}
+        });
+      }
+    }
+    return finalize(simpleClause(tokens));
+  }
+  if (markers.length!==1 || tokens.length>100) return finalize(uncertain);
+  const at=markers[0], marker=tokens[at], before=tokens.slice(0,at), after=tokens.slice(at+1);
+  if (!after.length) return finalize(uncertain);
+  // Try each clause on copies so rejected splits cannot leak guessed roles.
+  const main=parse(before);
   if (['that','whether'].includes(marker.key) && objectVerb.test(main.verb) && main.tokens.at(-1)?.role==='谓语') {
     const sub=parse(after);
-    if (!sub.verb) return uncertain;
+    if (!sub.verb) return finalize(uncertain);
     const link={...marker,pos:'连词',role:'引导词',clause:'宾语从句'};
-    return {...main,pattern:'S + V + O',tokens:[...main.tokens,link,...sub.tokens.map(t=>({...t,clause:'宾语从句'}))],
-      clause:{...sub,type:'宾语从句',note:`${marker.text} 引出的内容整体作 ${main.verb} 的宾语。`}};
+    return finalize({...main,pattern:'S + V + O',tokens:[...main.tokens,link,...sub.tokens.map(t=>({...t,clause:'宾语从句'}))],
+      clause:{...sub,type:'宾语从句',note:`${marker.text} 引出的内容整体作 ${main.verb} 的宾语。`}});
   }
-  if (marker.key==='whether' || at<1 || !before.at(-1).types.includes('名词')) return uncertain;
+  if (marker.key==='whether' || at<1 || !before.at(-1).types.includes('名词')) return finalize(uncertain);
   const link={...marker,pos:'代词',types:['代词']};
   const subjectRelative=after[0].types.includes('动词') || after[0].pos==='情态动词';
   // With an object antecedent the relative clause runs to the end. Otherwise
@@ -217,8 +364,8 @@ function analyzeEnglish(sentence,index=new Map()) {
     if (!sub.verb || (!subjectRelative && sub.tokens.at(-1).role!=='宾语')) continue;
     if (sub.tokens.some(t=>['have','be','do'].includes(t.lemma) && t.role==='宾语')) continue;
     if (!subjectRelative) sub.tokens.unshift(sub.tokens.pop());
-    return {...outer,tokens:[...outer.tokens.slice(0,at),...sub.tokens.map(t=>({...t,clause:'定语从句'})),...outer.tokens.slice(at)],
-      clause:{...sub,type:'定语从句',note:`${marker.text} 引导的从句修饰 ${before.at(-1).text}，关系代词在从句中作${subjectRelative?'主语':'宾语'}。`}};
+    return finalize({...outer,tokens:[...outer.tokens.slice(0,at),...sub.tokens.map(t=>({...t,clause:'定语从句'})),...outer.tokens.slice(at)],
+      clause:{...sub,type:'定语从句',note:`${marker.text} 引导的从句修饰 ${before.at(-1).text}，关系代词在从句中作${subjectRelative?'主语':'宾语'}。`}});
   }
-  return uncertain;
+  return finalize(uncertain);
 }

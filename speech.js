@@ -83,9 +83,21 @@ function createReader(notify) {
     });
     let index = 0, played = false, fallback = false;
     const deadline = Date.now() + 2000;
+    const prefetch = new Map();
+    function kittenChunk(i) {
+      if (!prefetch.has(i)) {
+        prefetch.set(i, chrome.runtime.sendMessage({
+          type:'kitten-speech',
+          text:queue[i].text,
+          voice:prefs.kittenVoice || 'Jasper'
+        }));
+      }
+      return prefetch.get(i);
+    }
     function next() {
       if (token !== generation) return;
       if (index === queue.length) {
+        prefetch.clear();
         mark(null);
         if (played) done?.();
         return;
@@ -106,11 +118,12 @@ function createReader(notify) {
         function retry(error) {
           if (token !== generation || fallback) return;
           releaseAudio();
+          prefetch.clear();
           fallback = true;
           notify(`KittenTTS：${error.message} 尝试系统语音。`);
           next();
         }
-        chrome.runtime.sendMessage({type:'kitten-speech',text,voice:prefs.kittenVoice || 'Jasper'}).then(reply=>{
+        kittenChunk(index).then(reply=>{
           if (token !== generation) return;
           if (!reply?.wav) throw Error(reply?.error || '未收到音频。');
           const player = audio = new Audio('data:audio/wav;base64,' + reply.wav);
@@ -123,6 +136,10 @@ function createReader(notify) {
             played = true;
             notify('');
             onstart?.();
+            const upcoming = queue[index + 1];
+            if (upcoming && !upcoming.strict && upcoming.lang.split('-')[0] === 'en') {
+              kittenChunk(index + 1).catch(()=>{});
+            }
           });
         }).catch(retry);
         return;

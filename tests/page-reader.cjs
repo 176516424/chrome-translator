@@ -10,11 +10,12 @@ const script=pathToFileURL(path.resolve(__dirname,'../page-reader.js')).href;
 const html=`<!doctype html><meta charset="utf-8">
 <nav><p>navigation</p></nav><pre>code</pre><form><p>private</p></form>
 <div contenteditable><p>editing</p></div><p style="display:none">hidden</p>
-<p id="first" style="display:inline-block">Sample text</p><p>Sample text</p><p>Another paragraph</p>
+<p id="first" style="display:inline-block">Sample text</p><p>Sample text</p><p>Another paragraph</p><p id="inline">Call <code>getToken()</code> now</p><p id="far" style="margin-top:3000px">Offscreen paragraph</p>
 <script>
 let handler,calls=0,allowed=false,mode,bar;
+const translatedHosts=[];
 const attach=Element.prototype.attachShadow;
-Element.prototype.attachShadow=function(options){const root=attach.call(this,options);if(this.tagName==='DIV')bar=root;return root;};
+Element.prototype.attachShadow=function(options){const root=attach.call(this,options);if(this.tagName==='DIV')bar=root;else translatedHosts.push({el:this,root});return root;};
 Object.assign(window.chrome||={}, {
   runtime:{id:'test',onMessage:{addListener(fn){handler=fn;}},sendMessage:async msg=>{
     if(msg.type==='selection-config')return {engine:'web',source:'auto',target:'auto',granted:allowed};
@@ -31,13 +32,21 @@ async function test(){
   allowed=true;
   assert((await openReader()).opened && !calls,'manual start');
   await click('发送至 Google 并翻译');
-  assert(calls===2 && document.querySelectorAll('span[translate=no]').length===3,'filter/cache');
+  assert(calls===3 && document.querySelectorAll('span[translate=no]').length===4,'filter/cache/lazy');
+  const inlineHost=translatedHosts.find(item=>item.el===document.getElementById('inline').nextElementSibling);
+  assert(inlineHost && inlineHost.root.textContent.includes('getToken()') && !inlineHost.root.textContent.includes('[[CODE'),'inline code protection');
+  assert(!document.getElementById('far').nextElementSibling?.matches('span[translate=no]'),'offscreen skipped initially');
+  document.getElementById('far').scrollIntoView();
+  window.dispatchEvent(new Event('scroll'));
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert(calls===4 && document.getElementById('far').nextElementSibling?.matches('span[translate=no]'),'offscreen lazy translated');
   const translated=source.nextElementSibling;
   click('原文');assert(translated.style.display==='none','original');
   click('译文');assert(mode==='译文' && source.style.display==='none','translated');
   click('关闭');assert(source.style.display==='inline-block' && !translated.isConnected,'restore');
+  window.scrollTo(0,0);
   await openReader();await click('发送至 Google 并翻译');
-  assert(calls===2 && source.style.display==='none','saved mode');
+  assert(calls===4 && source.style.display==='none','saved mode');
   source.textContent='changed';await new Promise(resolve=>setTimeout(resolve,20));
   assert(source.style.display==='inline-block','dynamic page');
   click('关闭');

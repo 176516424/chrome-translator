@@ -16,6 +16,7 @@ body.grammar:not(.window) #output{min-height:178px;max-height:194px}
 .grammarNote{margin:4px 0;padding:4px 7px;background:var(--soft);border-radius:7px;font-size:13px}
 .grammarNote summary{cursor:pointer;color:var(--accent);font-weight:600}
 .grammarNote p{margin:5px 0;color:var(--ink);line-height:1.65}
+.grammarCore,.grammarPhrases{font-size:12px;color:var(--sub);margin:3px 0;line-height:1.5}
 .grammarClause{border-inline-start:3px solid var(--accent);margin:5px 0;padding:3px 6px;background:var(--bg)}
 .grammarClause>small{display:block;color:var(--accent);font-weight:600}
 nav button[aria-pressed=true]{font-weight:650}
@@ -55,7 +56,7 @@ body:not(.window) #input,body:not(.window) #output{height:auto}
 body{width:420px;padding:14px 16px}
 header{gap:6px;margin-bottom:12px}
 header img{width:28px;margin-right:3px}
-header select{margin-left:auto;color:var(--accent);font-size:13px;padding:5px 6px;min-width:0;max-width:128px}
+header select{margin-left:auto;color:var(--accent);font-size:13px;padding:5px 6px;min-width:0;max-width:112px}
 header button,section button{padding:5px 8px;background:transparent}
 main,form{display:grid;gap:10px;min-width:0}
 main{grid-template-columns:minmax(0,1fr)}
@@ -83,6 +84,8 @@ footer span,#speechNote,#status,.access{font-size:12px}
 #speechNote{color:var(--danger)}
 .access button{margin-top:8px;min-height:28px}
 .window{width:100%;max-width:1250px;padding:clamp(10px,3vw,30px);margin:auto}
+.sidepanel{width:100%;max-width:none;padding:12px 14px}
+.sidepanel #input,.sidepanel #output{max-height:none;min-height:110px;height:22vh;field-sizing:fixed}
 .window #input,.window #output{max-height:none;height:30vh;field-sizing:fixed}
 body:not(.window) #input,body:not(.window) #output{max-height:86px}
 body.writing:not(.window) #input,body.writing:not(.window) #output{min-height:46px;max-height:60px}

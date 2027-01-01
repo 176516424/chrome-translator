@@ -27,11 +27,12 @@
     <section>
       <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option><option value="ct2">离线中英 CPU</option><option value="transformers">Transformers.js 本地 AI</option></select></label>
       <p>离线中英：首次运行 native-host/register.cmd，输入扩展 ID：<code id="ct2Id"></code>。</p>
+      <div class="row"><button type="button" id="testNativeHost">检测本机离线服务</button><small id="nativeHostStatus" role="status"></small></div>
       <label>Transformers.js 模型<select id="transformersModel"><option value="opus-mt">OPUS-MT 中英轻量模型（推荐）</option><option value="nllb-200">NLLB-200 多语言模型</option></select></label>
-      <label>Transformers.js 推理设备<select id="transformersDevice"><option value="auto">自动（WebGPU 优先，回退 WASM）</option><option value="webgpu">仅 WebGPU</option><option value="wasm">仅 WASM (CPU)</option></select></label>
+      <label>Transformers.js 推理设备<select id="transformersDevice"><option value="auto">自动（WASM 优先，回退 WebGPU）</option><option value="webgpu">仅 WebGPU</option><option value="wasm">仅 WASM (CPU)</option></select></label>
       <div class="row"><button type="button" id="testWebGPU">检测 WebGPU 与离线资源</button><small id="webgpuStatus" role="status"></small></div>
       <p>网页翻译会在提交时将原文发送给 Google，无需密钥。非公开接口可能限流或变更。敏感内容请选择本地翻译。</p>
-      <p>Transformers.js 本地 AI 完全在浏览器内运行（WebGPU / WASM），离线使用需将运行库与 ONNX 模型放入 <code>vendor/</code> 目录。</p>
+      <p>Transformers.js 本地 AI 仅用于弹窗与独立窗口（网页划词与整页翻译仍使用 Chrome 本地翻译），完全在浏览器内运行（WebGPU / WASM），离线使用需将运行库与 ONNX 模型放入 <code>vendor/</code> 目录，不会自动联网下载模型。</p>
     </section>
     <section>
       <label>默认原文语言<select id="source"><option value="auto">自动识别</option></select></label>

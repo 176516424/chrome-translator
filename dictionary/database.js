@@ -267,11 +267,12 @@ async function dictionaryCandidates(key,zh,signal) {
   return rankChinese(hits);
 }
 // Optional local helper. Keep normal lookup usable on machines without a host.
-let wordQueue=Promise.resolve(), wordPort, wordIdle;
+let wordQueue=Promise.resolve(), wordPort, wordIdle, wordDrop;
 function nativeWords(word,signal) {
   const call=()=>new Promise(resolve=>{
     if(signal?.aborted)return resolve(null);
     clearTimeout(wordIdle);
+    if(wordDrop && wordPort){wordPort.onDisconnect.removeListener(wordDrop);wordDrop=null;}
     const port=wordPort ||= chrome.runtime.connectNative('com.suishouyi.ct2');
     const timeout=setTimeout(fail,12000);
     function fail(){ void chrome.runtime.lastError; finish(null); }
@@ -280,8 +281,10 @@ function nativeWords(word,signal) {
       port.onMessage.removeListener(finish);
       port.onDisconnect.removeListener(fail);
       signal?.removeEventListener('abort',fail);
-      if(!reply || reply.error){wordPort=null;port.disconnect();resolve(null);return;}
-      wordIdle=setTimeout(()=>{wordPort=null;port.disconnect();},30000);
+      if(!reply || reply.error){wordPort=null;wordDrop=null;port.disconnect();resolve(null);return;}
+      wordDrop=()=>{void chrome.runtime.lastError;if(wordPort===port){clearTimeout(wordIdle);wordPort=null;wordDrop=null;}};
+      port.onDisconnect.addListener(wordDrop);
+      wordIdle=setTimeout(()=>{port.onDisconnect.removeListener(wordDrop);if(wordPort===port){wordPort=null;wordDrop=null;}port.disconnect();},30000);
       resolve(reply);
     }
     port.onMessage.addListener(finish);

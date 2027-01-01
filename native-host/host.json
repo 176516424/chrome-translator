@@ -1,9 +1,0 @@
-{
-  "name": "com.suishouyi.ct2",
-  "description": "Offline translation",
-  "type": "stdio",
-  "path": "G:\\code\\Zero Touch\\\u6700\u65b0\u4ee3\u7801\\chrome-translator\\chrome-translator\\native-host\\launch.cmd",
-  "allowed_origins": [
-    "chrome-extension://icengeihbfifpceddgfbphlblbegbefc/"
-  ]
-}
