@@ -720,6 +720,7 @@ test('transformers engine: selection, worker progress, cancellation and missing 
     constructor(url, opts) {
       this.url = url;
       this.opts = opts;
+      this.terminated = false;
       this.listeners = { message: [], error: [] };
       FakeWorker.instances.push(this);
     }
@@ -747,6 +748,7 @@ test('transformers engine: selection, worker progress, cancellation and missing 
 
   const ctx = environment(['native-engine.js', 'google-engine.js', 'transformers-engine.js', 'engine.js'], {
     Worker: FakeWorker,
+    setTimeout: () => 0, // C2 idle warm-up timer is exercised in the dedicated C2 test below.
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { documentElement: { dataset: {} } },
     chrome: { runtime: { getURL: p => `chrome-extension://test/${p}` } }
@@ -786,7 +788,7 @@ test('transformers engine: selection, worker progress, cancellation and missing 
     confirm: () => { throw new Error('should not confirm again'); }
   }, 'transformers');
 
-  // Cancellation terminates worker
+  // Cancellation rejects without terminating the worker (C2: keep runtime + pipeline cache)
   const ac = new AbortController();
   const pending = ctx.translateText('hang', 'en', 'zh', {
     signal: ac.signal,
@@ -794,7 +796,7 @@ test('transformers engine: selection, worker progress, cancellation and missing 
   }, 'transformers');
   ac.abort();
   await assert.rejects(pending);
-  assert.equal(FakeWorker.instances.at(-1).terminated, true);
+  assert.equal(FakeWorker.instances.at(-1).terminated, false);
 
   // Missing runtime error propagates cleanly
   await assert.rejects(
@@ -804,6 +806,90 @@ test('transformers engine: selection, worker progress, cancellation and missing 
     }, 'transformers'),
     /Transformers\.js/
   );
+});
+
+test('transformers C2: idle warmup preloads one worker and first translation stays instant', async () => {
+  const timers = [];
+  class FakeWorker {
+    constructor(url, opts) {
+      this.url = url;
+      this.opts = opts;
+      this.messages = [];
+      this.listeners = { message: [], error: [] };
+      FakeWorker.instances.push(this);
+    }
+    addEventListener(type, fn) { this.listeners[type]?.push(fn); }
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn);
+    }
+    postMessage(data) {
+      this.messages.push(data);
+      FakeWorker.lastMessage = data;
+      const emit = payload => this.listeners.message.forEach(fn => fn({ data: { id: data.id, ...payload } }));
+      if (data.action === 'warmup') {
+        queueMicrotask(() => {
+          emit({ status: 'initiate', file: 'onnx/opus-mt-en-zh_quantized.onnx' });
+          emit({ status: 'ready', backend: 'wasm' });
+        });
+        return;
+      }
+      queueMicrotask(() => {
+        emit({ status: 'progress', progress: 50 });
+        emit({ status: 'update', output: '你好' });
+        emit({ status: 'complete', output: '你好' });
+      });
+    }
+    terminate() { this.terminated = true; }
+  }
+  FakeWorker.instances = [];
+
+  const elements = { output: {}, status: { textContent: '' } };
+  const prefs = { engine: 'transformers', transformersModel: 'opus-mt', transformersDevice: 'auto' };
+  const ctx = environment(['native-engine.js', 'google-engine.js', 'transformers-engine.js', 'engine.js'], {
+    Worker: FakeWorker,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { documentElement: { dataset: {} }, getElementById: id => elements[id] || null },
+    chrome: {
+      runtime: { getURL: p => `chrome-extension://test/${p}` },
+      storage: { local: { get: async defaults => ({ ...defaults, ...prefs }) } }
+    }
+  });
+
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 1500);
+  timers[0].fn();
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(FakeWorker.instances.length, 1);
+  assert.deepEqual(
+    { action: FakeWorker.instances[0].messages[0].action, modelPreset: FakeWorker.instances[0].messages[0].modelPreset, device: FakeWorker.instances[0].messages[0].device },
+    { action: 'warmup', modelPreset: 'opus-mt', device: 'auto' }
+  );
+  assert.equal(elements.status.textContent, 'Transformers.js (WASM) 模型已就绪');
+
+  // Warm-up must not run for other engines or outside the popup (#output absent).
+  const noOutput = { ...elements, output: null };
+  ctx.document.getElementById = id => (noOutput[id] || null);
+  ctx.triggerTransformersWarmup();
+  await new Promise(r => setImmediate(r));
+  assert.equal(FakeWorker.instances.length, 1);
+
+  let confirmed = 0;
+  const statuses = [];
+  const res = await ctx.translateText('Hello', 'en', 'zh', {
+    signal: new AbortController().signal,
+    status: s => statuses.push(s),
+    append() {}, render() {},
+    confirm: (_label, fn) => { confirmed++; return fn(); }
+  }, 'transformers');
+
+  assert.equal(confirmed, 1);
+  assert.equal(FakeWorker.instances.length, 1);
+  assert.equal(FakeWorker.instances[0].messages.at(-1).text, 'Hello');
+  assert.equal(res.result, '你好');
+  assert(statuses.some(s => s.includes('50%')));
+  assert(elements.status.textContent.includes('模型已就绪'));
 });
 
 test('speech: KittenTTS prefetches next chunk while current plays', async () => {

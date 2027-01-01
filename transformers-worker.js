@@ -4,6 +4,7 @@
 //   vendor/models/Xenova/{opus-mt-en-zh,opus-mt-zh-en}/...
 // Message protocol (see transformers-engine.js):
 //   in : { id, text, from, to, src_lang, tgt_lang, modelPreset, device }
+//   in : { id, action: 'warmup', modelPreset, device }  (idle preload, no inference)
 //   out: { id, status: 'initiate'|'progress'|'ready'|'update'|'complete'|'error', ... }
 
 const NLLB_MODEL_ID = 'Xenova/nllb-200-distilled-600M';
@@ -117,9 +118,11 @@ function resolveModelId(modelPreset, from, to) {
 }
 
 self.addEventListener('message', async (event) => {
-  const { id, text, from, to, src_lang, tgt_lang, modelPreset = 'opus-mt', device = 'auto' } = event.data || {};
+  const { id, action, text, from, to, src_lang, tgt_lang, modelPreset = 'opus-mt', device = 'auto' } = event.data || {};
   try {
-    const modelId = resolveModelId(modelPreset, from, to);
+    // Warm-up loads the local runtime + ONNX pipeline into translatorPromises without running inference.
+    const warmup = action === 'warmup';
+    const modelId = resolveModelId(modelPreset, warmup ? 'en' : from, warmup ? 'zh' : to);
     const { translator, device: activeDevice } = await createPipelineWithFallback(
       modelId,
       device,
@@ -130,6 +133,7 @@ self.addEventListener('message', async (event) => {
       }
     );
     self.postMessage({ id, status: 'ready', backend: activeDevice, model: modelId });
+    if (warmup) return;
 
     const { TextStreamer } = await loadRuntime();
     const streamer = new TextStreamer(translator.tokenizer, {
