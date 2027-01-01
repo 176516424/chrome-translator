@@ -13,11 +13,12 @@ for (const [pos,words] of Object.entries({
   if (!grammarLexicon.has(word)) grammarLexicon.set(word,[]);
   grammarLexicon.get(word).push(pos);
 }
-for (const word of 'say tell know think believe hope expect explain show notice discover agree assume suspect understand remember decide realize hear see prove promise ensure admit announce learn warn suggest inform indicate mean trust prefer ask wonder doubt understand predict finish repair arrive leave wait live sleep fly jump walk swim smile rain shine bark sit stand travel dance drive move turn call design develop complete approve break choose meet teach sing speak study'.split(' ')) {
+for (const word of 'say tell know think believe hope expect explain show notice discover agree assume suspect understand remember decide realize hear see prove promise ensure admit announce learn warn suggest inform indicate mean trust prefer ask wonder doubt understand predict finish repair arrive leave wait live sleep fly jump walk swim smile rain shine bark sit stand travel dance drive move turn call design develop complete approve break choose meet teach sing speak study describe resolve'.split(' ')) {
   if (!grammarLexicon.has(word)) grammarLexicon.set(word,['动词']);
 }
 for (const word of 'engineer manager colleague customer software developer company boy girl student man woman person people child car letter package document report problem task team project plan machine device password update'.split(' ')) {
   if (!grammarLexicon.has(word)) grammarLexicon.set(word,['名词']);
+  else if (!grammarLexicon.get(word).includes('名词')) grammarLexicon.get(word).push('名词');
 }
 const grammarIrregular=new Map();
 for (const [base,forms] of Object.entries({say:'said',tell:'told',know:'knew known',think:'thought',hear:'heard',understand:'understood',mean:'meant',leave:'left',break:'broke broken',choose:'chose chosen',meet:'met',teach:'taught',sing:'sang sung',speak:'spoke spoken',agree:'agreed',see:'seeing'})) {
@@ -114,6 +115,11 @@ function simpleClause(tokens) {
   const v=tokens.findIndex((t,i)=>{
     if (!i || !verb(t) || det(tokens[i-1])) return false;
     if (aux(t)) return true;
+    if (has(t,'名词') && (tokens[i-1].pos==='形容词' ||
+        (grammarParticiple(tokens[i-1]) && tokens[i-1].pos!=='名词' && det(tokens[i-2])))) return false;
+    if (grammarParticiple(t) && has(tokens[i-1],'名词') &&
+        (tokens[i+1]?.pos==='介词' || tokens[i+1]?.pos==='副词' || ['last','next'].includes(tokens[i+1]?.key)) &&
+        tokens.slice(i+1).some(x=>aux(x) || (verb(x) && !has(x,'名词')))) return false;
     let next=i+1;
     while (tokens[next]?.pos==='副词') next++;
     if (has(t,'名词') && (aux(tokens[next]) || (verb(tokens[next]) && !/s$/.test(t.key) && !['代词','副词'].includes(tokens[i-1].pos)))) return false;
@@ -132,7 +138,7 @@ function simpleClause(tokens) {
   const predicate=tokens[end];
   const chain=tokens.slice(v,end+1).filter(t=>t.pos!=='副词');
   const passive=chain.at(-2)?.lemma==='be' && predicate.lemma!=='be' && grammarParticiple(predicate);
-  const linking=['be','seem','become','look'].includes(predicate.lemma);
+  const linking=['be','seem','become','look','remain'].includes(predicate.lemma);
   let tail=linking?'表语':passive?'待确认':'宾语';
   const roles=new Set();
   tokens.forEach((t,i)=>{
@@ -228,6 +234,7 @@ function analyzeEnglish(sentence,index=new Map()) {
   const tokens=tokenize(sentence);
   const uncertain={tokens,pattern:'结构待确认'};
   if (/[;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return finalize(uncertain);
+  if (tokens[0]?.key==='whether') return finalize(uncertain);
   const objectVerb=/^(say|tell|know|think|believe|hope|expect|explain|show|notice|discover|agree|assume|suspect|understand|remember|decide|realize|hear|see|prove|promise|ensure|admit|announce|learn|warn|suggest|inform|indicate|mean|trust|ask|wonder|doubt|predict|confirm|report|find|check)$/;
   const subordinators=/^(although|though|because|when|while|if|unless|before|after|since|until)$/;
   const coordinators=/^(and|but|so|yet)$/;
