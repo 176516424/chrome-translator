@@ -531,11 +531,13 @@ form.onsubmit = async event => {
       render(text) { output.textContent = text; }
     }, engine);
     signal.throwIfAborted();
-    const entry = { ...record, text:input.value, engine, at:Date.now() };
+    const usedEngine = record.usedEngine || engine;
+    const entry = { ...record, text:input.value, engine:usedEngine, at:Date.now() };
     const delivery = record.from !== record.to && record.result.trim()
       ? chrome.runtime.sendMessage({ type:'journal', entry }).catch(() => null) : undefined;
     render(record,true);
-    status(record.from === record.to ? '原文与目标语言相同，已保留原文。' : '翻译完成');
+    status(record.from === record.to ? '原文与目标语言相同，已保留原文。' : usedEngine !== engine
+      ? `翻译完成 · 已自动切换 ${fallbackEngineLabels[usedEngine] || usedEngine} 本地引擎` : '翻译完成');
     save();
     if (delivery) {
       delivery.then(reply => {

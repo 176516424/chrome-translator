@@ -86,10 +86,29 @@ chrome.runtime.onMessage.addListener((msg,sender,reply) => {
         (msg.instant && (!prefs.granted || !prefs.instant)) ||
         (msg.reading && (!prefs.granted || !prefs.bubble || prefs.instant))) throw new Error('设置已更改，请重新选择。');
     if (typeof msg.text !== 'string' || msg.text.length > 12000) throw new Error('请分段选择文字。');
-    const record = await (prefs.engine === 'ct2' ? translateCT2 : translateWeb)(msg.text,prefs.source,prefs.target,{
+    const ui = {
       background:true,signal:AbortSignal.any([task.signal,AbortSignal.timeout(28000)]),status(){},render(){}
-    });
-    return { record };
+    };
+    let record, usedEngine = prefs.engine;
+    if (prefs.engine === 'ct2') {
+      record = await translateCT2(msg.text,prefs.source,prefs.target,ui);
+    } else {
+      try { record = await translateWeb(msg.text,prefs.source,prefs.target,ui); }
+      catch (error) {
+        ui.signal.throwIfAborted();
+        if (!error?.transient) throw error;
+        for (const candidate of ['native','ct2']) {
+          ui.signal.throwIfAborted();
+          try {
+            record = await (candidate === 'native' ? translateNative : translateCT2)(msg.text,prefs.source,prefs.target,ui);
+            usedEngine = candidate;
+            break;
+          } catch { ui.signal.throwIfAborted(); }
+        }
+        if (usedEngine === 'web') throw error;
+      }
+    }
+    return { record:{ ...record, usedEngine } };
   })().then(reply,error => reply({error:error.name === 'TimeoutError' ? '翻译超时，请稍后重试。' : error.message}))
     .finally(() => requests.delete(key));
   return true;
