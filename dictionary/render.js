@@ -73,22 +73,38 @@ function renderReading(el,text,choose,tools) {
   const lines=text.split('\n');
   if (lines.length>1500) {el.textContent=text;return;}
   const labels=/(\/[^/\n]{1,100}\/|\b(?:noun|verb|adjective|adverb|preposition|pronoun|conjunction|interjection)\b|\b(?:n|v|adj|adv|prep|pron)\.)/gi;
-  for (let i=0;i<lines.length;i++) {
-    const line=lines[i];
-    if (!line.trim()) continue;
-    const sample=exampleParts(line,lines[i+1]);
-    if (sample) {
-      if (sample.paired) i++;
-      const box=add(el,'div','entryExample');
-      words(box,sample.en);
-      if (sample.zh) add(box,'div','entryZh',sample.zh);
-      if (++samples<=12) tools.example(box,sample);
-      continue;
-    }
-    const part=add(el,'div','entryPart');
-    for (const [index,value] of line.split(labels).entries()) {
-      if (index%2) add(part,'span',value.startsWith('/')?'entryAudio':'entryPos',value);
-      else words(part,value);
+  // Definitions are stored as "1. ...\n\n2. ..." (database.js). Group by blank lines, but only
+  // start a new bordered section on a numbered first line, so blank lines inside a multi-line
+  // definition keep its sub-lines attached instead of mimicking separate definitions.
+  const blocks=[];
+  let spacer=false;
+  for (const line of lines) {
+    if (!line.trim()) { spacer=true; continue; }
+    if (!blocks.length || spacer) blocks.push({spacer,lines:[]});
+    blocks.at(-1).lines.push(line);
+    spacer=false;
+  }
+  const numbered=/^\d{1,3}\.\s/m.test(text);
+  for (const [bi,block] of blocks.entries()) {
+    let header = bi===0 || (numbered && /^\d{1,3}\.\s/.test(block.lines[0]));
+    for (let i=0;i<block.lines.length;i++) {
+      const line=block.lines[i];
+      const sample=exampleParts(line,block.lines[i+1]);
+      if (sample) {
+        if (sample.paired) i++;
+        const box=add(el,'div','entryExample');
+        words(box,sample.en);
+        if (sample.zh) add(box,'div','entryZh',sample.zh);
+        if (++samples<=12) tools.example(box,sample);
+        header=false;
+        continue;
+      }
+      const part=add(el,'div',header?'entryPart':'entrySub');
+      header=false;
+      for (const [index,value] of line.split(labels).entries()) {
+        if (index%2) add(part,'span',value.startsWith('/')?'entryAudio':'entryPos',value);
+        else words(part,value);
+      }
     }
   }
 }
