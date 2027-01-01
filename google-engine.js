@@ -13,13 +13,25 @@ async function webRequest(text, from, to, signal) {
     if (response.ok) data = await response.json();
   } catch {
     signal.throwIfAborted();
-    throw new Error(timeout.aborted ? '网页翻译超时，请稍后重试。' : '无法读取 Google 网页翻译响应，请检查网络或切换本地翻译。');
+    const err = new Error(timeout.aborted ? '网页翻译超时，请稍后重试。' : '无法读取 Google 网页翻译响应，请检查网络或切换本地翻译。');
+    err.transient = true;
+    throw err;
   }
-  if (response.status === 429) throw new Error('Google 暂时限制了请求频率，请稍后再试。');
-  if (!response.ok) throw new Error(`网页翻译失败 (${response.status})，可在设置中切换本地翻译。`);
+  if (response.status === 429) {
+    const err = new Error('Google 暂时限制了请求频率，请稍后再试。');
+    err.transient = true;
+    throw err;
+  }
+  if (!response.ok) {
+    const err = new Error(`网页翻译失败 (${response.status})，可在设置中切换本地翻译。`);
+    err.transient = true;
+    throw err;
+  }
   const rows = data?.[0];
   if (!Array.isArray(rows) || !rows.length || rows.some(row => typeof row?.[0] !== 'string')) {
-    throw new Error('网页翻译未返回预期格式，请切换本地翻译。');
+    const err = new Error('网页翻译未返回预期格式，请切换本地翻译。');
+    err.transient = true;
+    throw err;
   }
   const code = data[2];
   const detected = /^zh-(TW|Hant|HK)$/i.test(code) ? 'zh-Hant' : /^zh\b/i.test(code) ? 'zh' : code;

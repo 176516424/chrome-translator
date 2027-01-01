@@ -937,4 +937,122 @@ test('manifest: side_panel default_path points to existing page', () => {
   assert(target && fs.existsSync(path.resolve(__dirname,'..',target)));
 });
 
+// C1: one-way online → local engine fallback
+function c1Context(options = {}) {
+  return environment(['native-engine.js','google-engine.js','transformers-engine.js','ct2-engine.js','engine.js'], {
+    matchMedia: () => ({ matches:false, addEventListener(){} }),
+    document: { documentElement: { dataset:{} } },
+    chrome: {
+      permissions: { request: async () => true },
+      runtime: { getURL: p => `chrome-extension://test/${p}` },
+      storage: { local: { get: async d => ({...d}) } }
+    },
+    ...options
+  });
+}
+const c1UI = signal => ({ signal, status(){}, render(){}, append(){} });
+
+test('C1: transient Google failure falls back to local engine and reports usedEngine', async () => {
+  const calls = [], statuses = [];
+  let mode = '429';
+  const ctx = c1Context({
+    fetch: async () => mode === '429'
+      ? { ok:false, status:429, json: async () => null }
+      : Promise.reject(new Error('network down'))
+  });
+  ctx.translateTransformers = async () => { calls.push('transformers'); throw new Error('模型不可用'); };
+  ctx.translateCT2 = async () => { calls.push('ct2'); return { from:'en', to:'zh', pair:'英语 → 简体中文', result:'你好' }; };
+  const ui = { signal:new AbortController().signal, status:s => statuses.push(s), render(){}, append(){} };
+  const res = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
+  assert.equal(res.result, '你好');
+  assert.equal(res.usedEngine, 'ct2');
+  assert.deepEqual(calls, ['transformers','ct2']);
+  assert(statuses.some(s => s.includes('已自动切换') && s.includes('CTranslate2')));
+  assert.equal(ctx.selectedEngine('web'), 'web');
+  calls.length = 0;
+  mode = 'reject';
+  const res2 = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
+  assert.notEqual(res2.usedEngine, 'web');
+  assert.equal(res2.usedEngine, 'ct2');
+  assert.deepEqual(calls, ['transformers','ct2']);
+});
+
+test('C1: Google permission denial and local engine failures do not trigger fallback', async () => {
+  let fallbackCalls = 0, webCalls = 0;
+  const ctx = c1Context({
+    chrome: { permissions: { request: async () => false } },
+    fetch: async () => { webCalls++; return { ok:true, json:async()=>[[['Hello']],null,'en'] }; }
+  });
+  ctx.Translator = function () {};
+  ctx.translateNative = async () => { fallbackCalls++; throw new Error('此环境不支持原生翻译。'); };
+  ctx.translateTransformers = async () => { fallbackCalls++; return { result:'本地' }; };
+  ctx.translateCT2 = async () => { fallbackCalls++; return { result:'本地' }; };
+  await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(new AbortController().signal),'web'), /授权/);
+  assert.equal(fallbackCalls, 0);
+  assert.equal(webCalls, 0);
+  await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(new AbortController().signal),'native'), /不支持/);
+  assert.equal(webCalls, 0);
+});
+
+test('C1: ja→zh with opus-mt skips transformers and falls back to native', async () => {
+  const calls = [], statuses = [];
+  const ctx = c1Context({
+    chrome: {
+      permissions: { request: async () => true },
+      runtime: { getURL: p => `chrome-extension://test/${p}` },
+      storage: { local: { get: async d => ({...d, transformersModel:'opus-mt'}) } }
+    },
+    fetch: async () => Promise.reject(new Error('network down'))
+  });
+  ctx.Translator = function () {};
+  ctx.translateNative = async () => { calls.push('native'); return { from:'ja', to:'zh', pair:'日语 → 简体中文', result:'你好' }; };
+  ctx.translateTransformers = async () => { calls.push('transformers'); throw new Error('should not be called'); };
+  ctx.translateCT2 = async () => { calls.push('ct2'); throw new Error('should not be called'); };
+  const res = await ctx.translateText('こんにちは','ja','zh',{
+    signal:new AbortController().signal, status:s => statuses.push(s), render(){}, append(){}
+  }, 'web');
+  assert.equal(res.usedEngine, 'native');
+  assert.deepEqual(calls, ['native']);
+  assert(statuses.some(s => s.includes('已自动切换') && s.includes('浏览器原生翻译')));
+});
+
+test('C1: abort after submit does not trigger fallback', async () => {
+  const ac = new AbortController();
+  let fallbackCalls = 0;
+  const ctx = c1Context({
+    fetch: async () => { ac.abort(); throw new Error('network down'); }
+  });
+  ctx.Translator = function () {};
+  ctx.translateNative = async () => { fallbackCalls++; return { result:'本地' }; };
+  ctx.translateCT2 = async () => { fallbackCalls++; return { result:'本地' }; };
+  await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(ac.signal),'web'));
+  assert.equal(fallbackCalls, 0);
+});
+
+test('C1: selection web transient failure falls back to CT2 with usedEngine', async () => {
+  let listener;
+  const event = { addListener(){} }, chrome = {
+    runtime:{id:'test',onInstalled:event,onStartup:event,onMessage:{addListener(fn){listener=fn;}}},
+    permissions:{onAdded:event,onRemoved:event,getAll:async()=>({origins:[]})},
+    storage:{onChanged:event,local:{get:async d=>({...d})}},
+    commands:{onCommand:event},contextMenus:{onClicked:event}
+  };
+  let ct2Calls = 0;
+  const ctx = environment(['speech.js','shared/preferences.js','selection-worker.js'], {
+    chrome,
+    translateWeb: async () => { const err = new Error('Google 暂时限制了请求频率'); err.transient = true; throw err; },
+    translateNative: async (t,s,d,ui) => { ui.signal.throwIfAborted(); throw new Error('本机翻译不可用'); },
+    translateCT2: async (t,s,d,ui) => { ct2Calls++; ui.signal.throwIfAborted(); return { from:'en', to:'zh', pair:'英语 → 简体中文', result:'你好' }; }
+  });
+  const sender = {id:'test',tab:{id:4},documentId:'page',frameId:0,url:'https://example.org'};
+  const reply = await new Promise(resolve => listener({type:'selection-web',text:'Hello',requestId:7},sender,resolve));
+  assert.equal(ct2Calls, 1);
+  assert.equal(reply.record.usedEngine, 'ct2');
+  assert.equal(reply.record.result, '你好');
+  ctx.translateWeb = async () => { throw new Error('权限不足'); };
+  ct2Calls = 0;
+  const denied = await new Promise(resolve => listener({type:'selection-web',text:'Hello',requestId:8},sender,resolve));
+  assert.match(denied.error, /权限不足/);
+  assert.equal(ct2Calls, 0);
+});
 
