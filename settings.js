@@ -220,6 +220,37 @@ action('save', async () => {
   if ('backupMd' in patch || 'backupJson' in patch) return '已保存。单词本：'+(await bookRequest('sync')).sync;
   return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : prefs.engine === 'transformers' ? '已保存。使用 Transformers.js 本地 AI 翻译。' : '已保存。使用本地翻译。';
 });
+$('testNativeHost').onclick = () => {
+  const note = $('nativeHostStatus');
+  note.textContent = '正在检测本机宿主…';
+  if (!chrome.runtime?.connectNative) {
+    note.textContent = '当前环境不支持 Native Messaging。';
+    return;
+  }
+  const port = chrome.runtime.connectNative('com.suishouyi.ct2');
+  let settled = false;
+  const finish = (text) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    port.onMessage.removeListener(onMessage);
+    port.onDisconnect.removeListener(onDisconnect);
+    try { port.disconnect(); } catch {}
+    note.textContent = text;
+  };
+  const onDisconnect = () => {
+    void chrome.runtime.lastError;
+    finish(`本机宿主未连接：请运行 native-host/register.cmd 并输入扩展 ID ${chrome.runtime.id || ''}。`);
+  };
+  const onMessage = (reply) => {
+    if (!reply?.ok) return onDisconnect();
+    finish(`本机宿主已连接 · 离线中英：${reply.ct2 ? '就绪' : '缺少模型或依赖'} · KittenTTS：${reply.kitten ? '就绪' : '缺少模型或依赖'} · 增强查词：${reply.words ? '就绪' : '缺少依赖'}`);
+  };
+  const timer = setTimeout(onDisconnect, 10000);
+  port.onMessage.addListener(onMessage);
+  port.onDisconnect.addListener(onDisconnect);
+  try { port.postMessage({ action: 'health' }); } catch { onDisconnect(); }
+};
 $('testWebGPU').onclick = async () => {
   const note = $('webgpuStatus');
   note.textContent = '正在检测…';
@@ -234,12 +265,32 @@ $('testWebGPU').onclick = async () => {
       parts.push('WebGPU 检测失败（将回退 WASM）');
     }
   }
-  try {
-    const rt = await fetch(chrome.runtime.getURL('vendor/transformers/transformers.min.js'), { method: 'HEAD' });
-    parts.push(rt.ok ? '运行库就绪' : '缺少 vendor/transformers/transformers.min.js');
-  } catch {
-    parts.push('缺少 vendor/transformers/transformers.min.js');
-  }
+  const exists = async (rel) => {
+    try {
+      const res = await fetch(chrome.runtime.getURL(rel), { method: 'HEAD', cache: 'no-store' });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+  const runtimeFiles = ['vendor/transformers/transformers.min.js', 'vendor/transformers/ort-wasm-simd-threaded.jsep.wasm'];
+  const runtimeReady = (await Promise.all(runtimeFiles.map(exists))).every(Boolean);
+  parts.push(runtimeReady ? '运行库就绪' : '缺少 vendor/transformers 运行库（transformers.min.js / ort-wasm-simd-threaded.jsep.wasm）');
+  // 与 transformers-worker.js 的 DTYPE_BY_DEVICE 保持一致：WASM(q8) 为默认路径，WebGPU(fp32) 为可选项。
+  const checkPreset = async (files) => {
+    const ready = await Promise.all(['opus-mt-en-zh', 'opus-mt-zh-en'].flatMap((dir) =>
+      files.map((file) => exists(`vendor/models/Xenova/${dir}/onnx/${file}`))));
+    return { ok: ready.every(Boolean), any: ready.some(Boolean) };
+  };
+  let modelsReady = true;
+  const required = { label: 'WASM 模型（q8）', files: ['encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx'] };
+  const wasm = await checkPreset(required.files);
+  modelsReady = wasm.ok;
+  parts.push(wasm.ok ? `${required.label}就绪` : wasm.any ? `${required.label}部分缺失` : `缺少${required.label}`);
+  const optional = { label: 'WebGPU 模型（fp32）', files: ['encoder_model.onnx', 'decoder_model_merged.onnx'] };
+  const webgpu = await checkPreset(optional.files);
+  parts.push(webgpu.ok ? `${optional.label}就绪` : `${optional.label}未安装（可选）`);
+  if (!runtimeReady || !modelsReady) parts.push('可在扩展目录运行 node scripts/provision-transformers.mjs 补齐');
   note.textContent = parts.join(' · ');
 };
 action('purge', async () => { await purge(); return '已清除会话缓存。已打开窗口中的文本仍可手动清空。'; });

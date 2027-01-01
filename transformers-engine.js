@@ -28,9 +28,11 @@ function releaseTransformersModel() {
 
 function getTransformersPrefs(cb) {
   const fallback = { modelPreset: 'opus-mt', device: 'auto' };
-  const getter = globalThis.chrome?.storage?.local?.get;
-  if (typeof getter !== 'function') return cb(fallback);
-  return Promise.resolve(getter({ transformersModel: 'opus-mt', transformersDevice: 'auto' }))
+  const area = globalThis.chrome?.storage?.local;
+  if (typeof area?.get !== 'function') return cb(fallback);
+  // Call as a method: chrome.storage.local.get throws "Illegal invocation" when invoked detached.
+  return Promise.resolve()
+    .then(() => area.get({ transformersModel: 'opus-mt', transformersDevice: 'auto' }))
     .catch(() => fallback)
     .then((prefs) => cb({
       modelPreset: prefs?.transformersModel === 'nllb-200' ? 'nllb-200' : 'opus-mt',
@@ -64,6 +66,12 @@ function runTransformersWorker(payload, ui) {
     }
     const worker = transformersWorker;
     let streamed = '';
+    let lastStatus = '';
+    const status = (text) => {
+      if (text === lastStatus) return;
+      lastStatus = text;
+      ui.status(text);
+    };
 
     const cleanup = () => {
       worker.removeEventListener('message', onMessage);
@@ -87,15 +95,15 @@ function runTransformersWorker(payload, ui) {
       const msg = event.data;
       if (!msg || msg.id !== id) return;
       if (msg.status === 'initiate') {
-        ui.status(`正在准备 AI 模型文件：${msg.file || ''}…`);
+        status(`正在准备 AI 模型文件：${msg.file || ''}…`);
       } else if (msg.status === 'progress') {
         const pct = typeof msg.progress === 'number' ? ` ${Math.round(msg.progress)}%` : '';
-        ui.status(`AI 模型下载中${pct}…`);
+        status(`AI 模型读取中${pct}…`);
       } else if (msg.status === 'ready') {
         transformersReady = true;
         transformersBackend = msg.backend || '';
         const backendLabel = msg.backend === 'webgpu' ? 'WebGPU' : msg.backend === 'wasm' ? 'WASM' : '本地';
-        ui.status(`Transformers.js (${backendLabel}) 模型就绪，正在翻译…`);
+        status(`Transformers.js (${backendLabel}) 模型就绪，正在翻译…`);
       } else if (msg.status === 'update') {
         streamed += msg.output || '';
         ui.append(msg.output || '');

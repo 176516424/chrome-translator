@@ -1,5 +1,10 @@
 // Dedicated module worker for Transformers.js local AI translation (WebGPU + WASM fallback).
-// Requires @huggingface/transformers browser bundle placed at vendor/transformers/transformers.min.js.
+// Runtime and ONNX weights are provisioned by scripts/provision-transformers.mjs into vendor/:
+//   vendor/transformers/{transformers.min.js, ort-wasm-simd-threaded.jsep.{wasm,mjs}}
+//   vendor/models/Xenova/{opus-mt-en-zh,opus-mt-zh-en}/...
+// Message protocol (see transformers-engine.js):
+//   in : { id, text, from, to, src_lang, tgt_lang, modelPreset, device }
+//   out: { id, status: 'initiate'|'progress'|'ready'|'update'|'complete'|'error', ... }
 
 const NLLB_MODEL_ID = 'Xenova/nllb-200-distilled-600M';
 const OPUS_MODELS = {
@@ -7,26 +12,48 @@ const OPUS_MODELS = {
   'zh->en': 'Xenova/opus-mt-zh-en',
 };
 
+// Per-device precision. Keep in sync with ONNX_FILES in scripts/provision-transformers.mjs.
+// WebGPU: fp32 (verified: fp16 crashes ORT-web on MarianMT and q8 decodes to garbage on WebGPU).
+// WASM: q8 keeps CPU inference small and fast (verified end-to-end).
+const DTYPE_BY_DEVICE = { webgpu: 'fp32', wasm: 'q8' };
+
+const PROVISION_HINT = '请在扩展目录运行 node scripts/provision-transformers.mjs 补齐 vendor/ 资源后重试。';
+
 const translatorPromises = new Map();
 let transformersMod = null;
 
 async function loadRuntime() {
   if (transformersMod) return transformersMod;
   try {
-    transformersMod = await import('./vendor/transformers/transformers.min.js');
-    if (transformersMod.env) {
-      transformersMod.env.allowLocalModels = true;
-      transformersMod.env.localModelPath = './vendor/models/';
-      if (transformersMod.env.backends?.onnx?.wasm) {
-        transformersMod.env.backends.onnx.wasm.wasmPaths = './vendor/transformers/';
+    const mod = await import('./vendor/transformers/transformers.min.js');
+    if (mod.env) {
+      mod.env.allowLocalModels = true;
+      mod.env.allowRemoteModels = false;
+      mod.env.localModelPath = './vendor/models/';
+      const wasm = mod.env.backends?.onnx?.wasm;
+      if (wasm) {
+        // ORT resolves wasmPaths relative to the imported transformers.min.js (vendor/transformers/),
+        // so pass the absolute runtime directory instead of a worker-relative './vendor/...' path.
+        wasm.wasmPaths = new URL('./vendor/transformers/', import.meta.url).href;
+        // Extension pages are not crossOriginIsolated (no SharedArrayBuffer); single-thread WASM is the safe default.
+        wasm.numThreads = 1;
       }
     }
-    return transformersMod;
+    transformersMod = mod;
+    return mod;
   } catch {
-    throw new Error(
-      '未找到本地 Transformers.js 运行库（vendor/transformers/transformers.min.js）。请将 @huggingface/transformers 构建产物放入 vendor/transformers/ 目录。'
+    throw new Error(`未找到本地 Transformers.js 运行库（vendor/transformers/transformers.min.js）。${PROVISION_HINT}`);
+  }
+}
+
+function explainModelError(error, modelId, device) {
+  const detail = error?.message || String(error || '');
+  if (/Could not locate file|not found|404|Failed to fetch|Unable to load|No such file|ENOENT/i.test(detail)) {
+    return new Error(
+      `缺少本地模型文件（${modelId} · ${DTYPE_BY_DEVICE[device] || device}）。${PROVISION_HINT}原始错误：${detail}`
     );
   }
+  return error;
 }
 
 async function hasWebGPU() {
@@ -39,20 +66,26 @@ async function hasWebGPU() {
   }
 }
 
+async function resolveDeviceOrder(preferredDevice) {
+  if (preferredDevice === 'wasm') return ['wasm'];
+  if (preferredDevice === 'webgpu') {
+    if (await hasWebGPU()) return ['webgpu'];
+    throw new Error('当前浏览器或显卡环境不支持 WebGPU。');
+  }
+  // 'auto' prefers WASM q8: measured ~2 s cold load vs ~11 s for WebGPU fp32 on the same machine,
+  // with identical output. WebGPU (fp32) stays available as an explicit option and as fallback.
+  return (await hasWebGPU()) ? ['wasm', 'webgpu'] : ['wasm'];
+}
+
 async function createPipelineWithFallback(modelId, preferredDevice, progressCallback) {
   const { pipeline } = await loadRuntime();
-  const tryDevices =
-    preferredDevice === 'wasm'
-      ? ['wasm']
-      : preferredDevice === 'webgpu'
-        ? ((await hasWebGPU()) ? ['webgpu'] : (() => { throw new Error('当前浏览器或显卡环境不支持 WebGPU。'); })())
-        : ((await hasWebGPU()) ? ['webgpu', 'wasm'] : ['wasm']);
+  const tryDevices = await resolveDeviceOrder(preferredDevice);
 
   let lastErr = null;
   for (const device of tryDevices) {
-    const cacheKey = `${modelId}:${device}`;
+    const dtype = DTYPE_BY_DEVICE[device];
+    const cacheKey = `${modelId}:${device}:${dtype}`;
     if (!translatorPromises.has(cacheKey)) {
-      const dtype = device === 'webgpu' ? 'fp32' : 'q8';
       const p = pipeline('translation', modelId, {
         progress_callback: progressCallback,
         device,
@@ -70,7 +103,7 @@ async function createPipelineWithFallback(modelId, preferredDevice, progressCall
       lastErr = err;
     }
   }
-  throw lastErr || new Error('Transformers.js 模型加载失败。');
+  throw explainModelError(lastErr || new Error('Transformers.js 模型加载失败。'), modelId, tryDevices.at(-1) || preferredDevice);
 }
 
 function resolveModelId(modelPreset, from, to) {
@@ -91,7 +124,9 @@ self.addEventListener('message', async (event) => {
       modelId,
       device,
       (progress) => {
-        self.postMessage({ id, ...progress });
+        // Forward only file-level progress; transformers.js also emits status:'ready'/'done' per file,
+        // which would collide with this worker's own 'ready' handshake in transformers-engine.js.
+        if (progress?.status === 'initiate' || progress?.status === 'progress') self.postMessage({ id, ...progress });
       }
     );
     self.postMessage({ id, status: 'ready', backend: activeDevice, model: modelId });
@@ -109,10 +144,11 @@ self.addEventListener('message', async (event) => {
     const resultText = Array.isArray(output) ? output[0]?.translation_text || '' : '';
     self.postMessage({ id, status: 'complete', output: resultText, backend: activeDevice });
   } catch (error) {
+    const detail = error?.message || error?.cause?.message || (typeof error === 'object' ? '' : String(error)) || '';
     self.postMessage({
       id,
       status: 'error',
-      message: error?.message || 'Transformers.js 本地推理失败。',
+      message: detail || 'Transformers.js 本地推理失败。',
     });
   }
 });
