@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { performance } = require('node:perf_hooks');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '..', 'extension');
 
 // Same case format as tests/benchmark.cjs grammarCases (group/text/type/tense/voice/core/phrases),
 // plus optional `pattern` for an explicit expected pattern string.

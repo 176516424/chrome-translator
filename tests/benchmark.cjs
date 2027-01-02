@@ -13,7 +13,7 @@ const modelArg = (process.argv.find(a => a.startsWith('--model=')) || '--model=a
 
 function loadGrammar() {
   const ctx = vm.createContext({ URL, URLSearchParams, Intl, Map, Set, RegExp, Math, Array, Object, String, Number, Boolean });
-  for (const file of ['dictionary/database.js', 'shared/grammar.js']) {
+  for (const file of ['extension/dictionary/database.js', 'extension/shared/grammar.js']) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
     vm.runInContext(src, ctx, { filename: file });
   }
@@ -132,10 +132,10 @@ function hasRepeatLoop(text) {
 }
 
 async function runTranslationBenchmark(requestedModel = 'auto') {
-  const launch = path.join(root, 'native-host', 'launch.cmd');
-  if (!fs.existsSync(launch)) return { skipped: true, reason: 'native-host/launch.cmd missing' };
+  const launch = path.join(root, 'runtime', 'launch.cmd');
+  if (!fs.existsSync(launch)) return { skipped: true, reason: 'runtime/launch.cmd missing' };
 
-  const child = spawn('cmd.exe', ['/d', '/c', 'native-host\\launch.cmd'], {
+  const child = spawn('cmd.exe', ['/d', '/c', 'runtime\\launch.cmd'], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -247,9 +247,9 @@ function runGrammarBenchmark() {
 }
 
 async function listCt2Models() {
-  const launch = path.join(root, 'native-host', 'launch.cmd');
+  const launch = path.join(root, 'runtime', 'launch.cmd');
   if (!fs.existsSync(launch)) return [];
-  const child = spawn('cmd.exe', ['/d', '/c', 'native-host\\launch.cmd'], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn('cmd.exe', ['/d', '/c', 'runtime\\launch.cmd'], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   return new Promise((resolve) => {
     let buffer = Buffer.alloc(0);
     const timer = setTimeout(() => { child.kill(); resolve([]); }, 10000);

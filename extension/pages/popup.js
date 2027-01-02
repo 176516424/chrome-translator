@@ -6,7 +6,7 @@ const notice = $('status'), confirmButton = $('confirm');
 const session = chrome.storage.session;
 const hint = '智能中英：中文译成英语，其他语言译成简体中文。';
 let last = null, active = null;
-$('book').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('book.html')});
+$('book').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('pages/book.html')});
 function refreshFavorite() {
   bindFavorite($('favorite'),last?.headword || input.value,['translate','dictionary'].includes(workMode)?last:null,status);
 }
@@ -63,7 +63,7 @@ async function switchTask(mode) {
   }
 }
 for (const button of taskButtons) button.onclick = () => switchTask(button.dataset.task);
-$('manageDict').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('settings.html#dictionary')});
+$('manageDict').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('pages/settings.html#dictionary')});
 let bypassDictionary=false;
 function preferDictionary() {
   if (!$('smart').checked || bypassDictionary || !wordLike(input.value)) return false;
@@ -649,7 +649,7 @@ $('sidePanel').onclick = async () => {
 $('open').onclick = async () => {
   if (input.value && !remember && !window.confirm('未开启会话保留，独立窗口将以空白原文打开。继续吗？')) return;
   try {
-    await chrome.windows.create({ url:chrome.runtime.getURL('popup.html?window'), type:'popup', width:940, height:640 });
+    await chrome.windows.create({ url:chrome.runtime.getURL('pages/popup.html?window'), type:'popup', width:940, height:640 });
   } catch { status('无法打开独立窗口。', true); }
 };
 

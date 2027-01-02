@@ -106,50 +106,13 @@ async function loadJournal() {
   }
   sections[5].inert = !journalReady;
 }
-function renderVoiceStudioProfiles(profiles, selected = '') {
-  const select = $('voiceStudioProfile');
-  select.replaceChildren();
-  if (!profiles.length && !selected) {
-    select.add(new Option('请先刷新音色列表', ''));
-    return;
-  }
-  if (!profiles.length && selected) {
-    select.add(new Option(`已选音色（${selected}）`, selected));
-    select.value = selected;
-    return;
-  }
-  for (const profile of profiles) {
-    select.add(new Option(`${profile.name} · ${profile.kind} (${profile.language})`, profile.id));
-  }
-  if (selected && !profiles.some(p => p.id === selected)) {
-    select.add(new Option(`已选音色（${selected}）`, selected));
-  }
-  select.value = selected && Array.from(select.options).some(o => o.value === selected) ? selected : profiles[0].id;
-}
-$('refreshVoiceStudio').onclick = async () => {
-  const note = $('voiceStudioStatus');
-  note.textContent = '正在读取音色列表…';
-  try {
-    const reply = await chrome.runtime.sendMessage({ type: 'voicestudio-profiles', url: $('voiceStudioUrl').value });
-    if (!reply?.ok) throw new Error(reply?.error || '未收到音色列表。');
-    const prev = $('voiceStudioProfile').value;
-    renderVoiceStudioProfiles(reply.profiles, prev);
-    if (reply.profiles.length && prev !== $('voiceStudioProfile').value) {
-      dirty = true;
-      message('有未保存的更改');
-    }
-    note.textContent = reply.profiles.length ? `已加载 ${reply.profiles.length} 个音色` : '未找到可用克隆音色，请先在 VoiceStudio 中创建。';
-  } catch (error) {
-    note.textContent = error.message;
-  }
-};
 async function load() {
   const prefs = await local.get(defaults);
   const state = await session.get('remember');
   prefs.engine = selectedEngine(prefs.engine);
+  if (prefs.speechEngine !== 'kitten') prefs.speechEngine = 'system';
   preview.stop();
   voiceOptions(prefs);
-  renderVoiceStudioProfiles([], prefs.voiceStudioProfile);
   for (const id of Object.keys(defaults)) $(id)[typeof defaults[id] === 'boolean' ? 'checked' : 'value'] = prefs[id];
   levels();
   $('remember').checked = !!state.remember;
@@ -284,7 +247,7 @@ $('testNativeHost').onclick = () => {
   };
   const onDisconnect = () => {
     void chrome.runtime.lastError;
-    finish(`本机宿主未连接：请运行 native-host/register.cmd 并输入扩展 ID ${chrome.runtime.id || ''}。`);
+    finish(`本机宿主未连接：请运行根目录 一键注册本机服务.cmd 或 runtime/register.cmd（当前扩展 ID：${chrome.runtime.id || ''}）。`);
   };
   const onMessage = (reply) => {
     if (!reply?.ok) return onDisconnect();
@@ -293,8 +256,7 @@ $('testNativeHost').onclick = () => {
     }
     const ct2Label = reply.ct2 ? `就绪（${(reply.ct2_models || ['opus-mt']).join(' / ')}）` : '缺少模型或依赖';
     const syntaxLabel = reply.syntax ? '就绪' : '未安装（可选）';
-    const cloneLabel = reply.voicestudio ? '已内置' : '未内置（需外部 3900 后端）';
-    finish(`本机宿主已连接 · 模型目录：${reply.models_dir || '默认'} · 离线中英：${ct2Label} · 英文写作 Q4：${reply.writing ? '就绪' : '未安装（可选）'} · KittenTTS：${reply.kitten ? '就绪' : '缺少模型或依赖'} · 克隆音色：${cloneLabel} · 增强查词：${reply.words ? '就绪' : '缺少依赖'} · ONNX 句法：${syntaxLabel}`);
+    finish(`本机宿主已连接 · 模型目录：${reply.models_dir || '默认'} · 离线中英：${ct2Label} · 英文写作 Q4：${reply.writing ? '就绪' : '未安装（可选）'} · KittenTTS：${reply.kitten ? '就绪' : '缺少模型或依赖'} · 增强查词：${reply.words ? '就绪' : '缺少依赖'} · ONNX 句法：${syntaxLabel}`);
   };
   const timer = setTimeout(onDisconnect, 10000);
   port.onMessage.addListener(onMessage);

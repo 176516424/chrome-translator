@@ -40,7 +40,7 @@ async function translateCT2(text, source, target, ui) {
     function abort() { fail(signal.reason); }
     function disconnected() {
       void chrome.runtime.lastError;
-      fail(new Error('本机翻译连接失败。请运行 native-host/register.cmd 并输入当前扩展 ID。'));
+      fail(new Error('本机翻译连接失败。请运行根目录 一键注册本机服务.cmd 或 runtime/register.cmd。'));
     }
     function done(reply) {
       if (typeof reply?.result !== 'string') return fail(new Error(reply?.error || '本机翻译响应无效。'));

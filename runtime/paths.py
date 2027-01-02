@@ -1,4 +1,4 @@
-"""Centralized resolution of local models and optional VoiceStudio bundle paths."""
+"""Centralized resolution of local models paths."""
 import json
 import os
 from pathlib import Path
@@ -50,42 +50,11 @@ def resolve_models_dir(raw_dir=None):
             return candidate
         if (candidate / 'models').is_dir():
             return (candidate / 'models').resolve()
+        if (candidate / 'runtime' / 'models').is_dir():
+            return (candidate / 'runtime' / 'models').resolve()
         if (candidate / 'native-host' / 'models').is_dir():
             return (candidate / 'native-host' / 'models').resolve()
         return candidate
+    if (ROOT.parent / 'models').is_dir():
+        return (ROOT.parent / 'models').resolve()
     return (ROOT / 'models').resolve()
-
-
-def is_voicestudio_bundle(d):
-    if not isinstance(d, Path):
-        d = Path(d)
-    return (
-        (d / 'python' / 'python.exe').is_file()
-        and (d / 'voices' / 'profiles.json').is_file()
-        and (d / 'cache' / 'models--k2-fsa--OmniVoice').is_dir()
-    )
-
-
-def resolve_voicestudio_dir(raw_dir=None):
-    if isinstance(raw_dir, str) and raw_dir.strip().strip('"\'').strip():
-        try:
-            candidate = _clean_local_path(raw_dir)
-            if candidate.is_dir():
-                for probe in (candidate, candidate / 'voicestudio', candidate.parent / 'voicestudio'):
-                    if is_voicestudio_bundle(probe):
-                        return probe.resolve()
-        except ValueError:
-            pass
-    env_dir = os.environ.get('SUISHOUYI_VOICESTUDIO_DIR', '').strip()
-    if env_dir:
-        try:
-            return _clean_local_path(env_dir)
-        except ValueError:
-            pass
-    cfg_val = _read_config().get('voicestudio_dir')
-    if isinstance(cfg_val, str) and cfg_val.strip():
-        try:
-            return _clean_local_path(cfg_val)
-        except ValueError:
-            pass
-    return (ROOT / 'voicestudio').resolve()

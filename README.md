@@ -1,5 +1,24 @@
 # 随手译 4.13.0
 
+## 目录结构
+
+```text
+├── extension/              ← Chrome 直接加载此目录（~0.42 MB 秒开）
+│   ├── manifest.json       (固定扩展 ID: kcdlpbbchopepcblgljkocpafmnapkgn)
+│   ├── assets/             (图标)
+│   ├── pages/              (popup / settings / book 及对应 UI 模块)
+│   ├── background/         (sw.js 及各后台 worker)
+│   ├── content/            (selection.js, page-reader.js)
+│   ├── engines/            (翻译、Q4 写作、语音、收藏、单词本引擎)
+│   ├── dictionary/         (离线词典 CSV/MDX 解析与渲染)
+│   └── shared/             (语言工具、偏好、语法精读、音标、题库、主题)
+├── runtime/                ← 本机宿主脚本与轻量运行环境（Python / CTranslate2 / ONNX / llama.cpp）
+├── models/                 ← 量化模型统一目录（en_zh, zh_en, kitten, syntax-int8, nllb-600m, writing-q4）
+├── scripts/                ← 模型下载与便携打包脚本
+├── tests/                  ← 自动化测试
+└── 一键注册本机服务.cmd     ← 双击自动注册本机服务
+```
+
 ## 4.13.0 精读规则评测扩容与误判优化（第二波）
 
 - **精读规则评测扩容与误判优化（第二波）**：`tests/grammar-eval.cjs` 评测集由 80 例扩至 135 例（新增 55 个 negative 夹具，覆盖嵌套/缩略定语从句、分词形容词与被动 -ed、-ly 后缀误判、名/动多义词歧义、whether 宾语从句与报告动词等热点），可作门禁并接入回归测试；`shared/grammar.js` 采用闭集词表与上下文限定的窄门控调优（常见 -ly 形容词/名动兼类覆盖、be+闭集 -ed 分词被动链、缩略定语保守归入「结构待确认」、报告动词词表扩展与 whether/that 宾语从句切分条件），不做通用语义放宽；精读仍为本地规则推测、不作为语法判分依据。
@@ -46,9 +65,8 @@
 ### 本地离线引擎与语音增强
 
 - **CTranslate2 离线中英 INT8（默认免下载）**：已移除需逐机联网下载模型的 Chrome 内置 `Translator` 引擎，改为直接加载本机 **INT8 量化专用模型**，无需联网下载、无需大模型或云端 API。支持在「设置 → 常规设置 → **本地模型目录**」指定任意本机磁盘目录（留空使用默认目录；亦可写入 `native-host/config.json` 或环境变量 `SUISHOUYI_MODELS_DIR`），仅支持本机磁盘路径。默认使用 `Opus-MT INT8`（`models/en_zh`、`models/zh_en`，快且轻量），可选切换 `NLLB-200-600M INT8`（`models/nllb-600m/model` + `sentencepiece.model`，FLORES-200 编码，长难句/术语更强；遇到 `<unk>` 分段自动回退 `Opus-MT`）。`manifest.json` 已固定扩展 ID，运行 `native-host/register.cmd --auto` 可免输入一键注册。
-- **便携分发打包**：运行 `native-host/python/python.exe scripts/package-portable.py` 可生成 `dist/suishouyi-portable/`，将轻量 `extension/` 与大体积 `runtime/` 分离（Chrome 加载秒开），并附带 `一键注册本机服务.cmd` 与 `使用说明.txt`；拷贝到其他 Windows 电脑后双击一键注册即可直接使用（支持 `--no-nllb`、`--no-voicestudio`、`--models-dir <路径>`）。
+- **便携分发打包**：运行 `native-host/python/python.exe scripts/package-portable.py` 可生成 `dist/suishouyi-portable/`，将轻量 `extension/` 与大体积 `runtime/` 分离（Chrome 加载秒开），并附带 `一键注册本机服务.cmd` 与 `使用说明.txt`；拷贝到其他 Windows 电脑后双击一键注册即可直接使用（支持 `--no-nllb`、`--models-dir <路径>`）。
 - **KittenTTS 离线英文朗读**：与离线中英共用本机注册，提供 8 个美式音色，并支持在播放当前分段时异步预合成下一分段以减少句间停顿。中文、严格英美口音对照及合成失败时自动回退至系统本地语音。
-- **VoiceStudio 本地克隆音色**：通过 `scripts/bundle-voicestudio.py` 将 CPython 3.11 运行时、`omnivoice` 推理依赖、OmniVoice + Higgs Tokenizer 权重及你的克隆音色打包进 `native-host/voicestudio/`（已从 Git 忽略），**完全内置、无需启动外部后端或端口**。在「设置 → 语音朗读」切换为「VoiceStudio 本地克隆音色（中英）」并点击「刷新克隆音色列表」选择音色即可；支持中英文、内存缓存与下一句预合成，失败时自动回退至系统本地语音。
 - **本机增强查词**：在「设置 → 离线词典」勾选启用后，词库精确未命中时通过本机辅助进程尝试词形还原、拼写纠错、粘连词切分与相似词匹配，仅展示本地词库中实际存在的建议。
 - **Chrome 侧边栏**：弹窗标题栏新增侧边栏按钮（`sidePanel` API），可在阅读文档时常驻右侧进行查词、翻译与精读。
 
@@ -212,7 +230,7 @@
 
 - 翻译、查词、精读、发音练习、词汇复习全部在本地完成，不接入任何自建服务端，不上传、不收集任何用户数据。
 - 唯一的联网出口是可选的 Google 网页翻译：仅当你主动选择「Google 在线」引擎并授权相应网站时，选中的文字才会作为查询参数发送给 Google。不使用 Google 在线引擎时，扩展本身没有任何对外请求。
-- 本机宿主（`native-host`）纯本地运行，不监听外网、不上传数据；离线模型下载仅发生在你主动运行 `scripts/provision-quantized-host.py`、`scripts/provision-writing-model.py` 或 `scripts/bundle-voicestudio.py` 时，来自 Hugging Face 等上游公开地址。扩展运行期间不会自动联网下载任何模型。
+- 本机宿主（`native-host`）纯本地运行，不监听外网、不上传数据；离线模型下载仅发生在你主动运行 `scripts/provision-quantized-host.py` 或 `scripts/provision-writing-model.py` 时，来自 Hugging Face 等上游公开地址。扩展运行期间不会自动联网下载任何模型。
 - 复习记录、词典库、语法成绩、原句语境等全部数据仅存于本机 IndexedDB 和你指定的备份目录，卸载扩展即丢失，请按需自行备份。
 
 ### 第三方内容与边界
@@ -233,10 +251,9 @@
 | NLLB 离线翻译（可选） | `facebook/nllb-200-distilled-600M` 的 CT2 INT8 转换（`JustFrederik/nllb-200-distilled-600M-ct2-int8`） | 上游权重为 **CC-BY-NC 4.0（仅限非商业用途）**，转换沿用同一限制 |
 | 词性标注模型（语法） | `codewithkyrian/bert-english-uncased-finetuned-pos`（ONNX int8） | 以模型页标注为准 |
 | KittenTTS 离线英文朗读 | KittenML `kitten-tts-nano-0.8` + onnxruntime + espeak-ng 相关组件 | Apache-2.0；依赖组件以各自许可证为准 |
-| VoiceStudio 克隆音色（可选） | `omnivoice` 代码（k2-fsa）+ OmniVoice 预训练权重 + Higgs Audio v2 tokenizer | 代码 Apache-2.0；**OmniVoice 预训练权重 CC-BY-NC（受训练数据约束，仅限非商业用途）**；tokenizer 权重以其模型页为准 |
 | 便携分发包 runtime | CPython 3.11 及上述依赖的 wheel | CPython 为 PSF License，其余以各自许可证为准 |
 
-- 下载地址均为公开上游仓库；使用 NLLB 或 VoiceStudio 克隆音色等 CC-BY-NC 组件时，请自行确保用途符合非商业限制。
+- 下载地址均为公开上游仓库；使用 NLLB 等 CC-BY-NC 组件时，请自行确保用途符合非商业限制。
 - 便携分发包仅将上述组件重组打包以便离线安装，许可证文本随各组件保留；如组件许可证要求附带源码或声明，以原项目要求为准。
 
 ### 免责声明

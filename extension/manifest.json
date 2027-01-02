@@ -11,9 +11,9 @@
     }
   },
   "background": {
-    "service_worker": "journal-worker.js"
+    "service_worker": "background/sw.js"
   },
-  "options_page": "settings.html",
+  "options_page": "pages/settings.html",
   "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
@@ -29,22 +29,22 @@
     "sidePanel"
   ],
   "side_panel": {
-    "default_path": "popup.html?sidepanel"
+    "default_path": "pages/popup.html?sidepanel"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "icons": {
-    "16": "icon16.png",
-    "32": "icon32.png",
-    "48": "icon48.png",
-    "128": "icon128.png"
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
   },
   "minimum_chrome_version": "138",
   "description": "网页双语阅读、离线查词与单词复习。内置 INT8 量化离线中英翻译，可选 Google 网页翻译。",
   "action": {
     "default_title": "随手译",
-    "default_popup": "popup.html"
+    "default_popup": "pages/popup.html"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6ZysS0IqOhL5DbQPnty0qU4h80YGj1TfHkuk0lckaEZOF8T5tNndydJuVga41gIYPpJ6nxydFSRA4lHCVz8hz8EEdSczbSzRW1EBFUsSezcxbnb0PCDE/EGjorlS8P0Rw6J7Pi/oODx/muEZY2d7Y1HIjNHxlIPWes6yny80IumEnoU5o77UgSu4H50HHIqpQwm0XTTcOBREq4/OL+Qvou1ouSJzpdGJ/3snRA5wnuRsgUCFbpe2x4vX6zSlwG/59EOVfPt6xWpbJBSdN7poiiEl17LtZV6EB81l5xg4QaPRXZtYoq5G8CGGbpcUO7Kgf7x7pUWx/hljdB2cXZXvXwIDAQAB"
 }

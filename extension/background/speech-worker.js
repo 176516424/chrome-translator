@@ -62,31 +62,6 @@
   chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if (sender.id !== chrome.runtime.id || !msg?.type) return;
     const isExtPage = Boolean(sender.url?.startsWith(chrome.runtime.getURL('')));
-    if (msg.type === 'voicestudio-profiles') {
-      if (!isExtPage) return;
-      const url = typeof msg.url === 'string' && msg.url.length <= 120 ? msg.url : '';
-      queue = queue.then(async()=>{
-        const modelDir = await getCustomModelDir();
-        return requestNative({action:'voicestudio_profiles',url,...(modelDir ? {modelDir} : {})},8000,false);
-      }).then(reply,err=>reply({error:err.message})).catch(()=>{});
-      return true;
-    }
-    if (msg.type === 'voicestudio-speech') {
-      if (typeof msg.text !== 'string' || !msg.text.trim() || msg.text.length > 300 ||
-          typeof msg.profileId !== 'string' || !msg.profileId.trim() || msg.profileId.length > 128) return;
-      const url = typeof msg.url === 'string' && msg.url.length <= 120 ? msg.url : '';
-      const speed = typeof msg.speed === 'string' || typeof msg.speed === 'number' ? Number(msg.speed) || 1 : 1;
-      queue = queue.then(async()=>{
-        if (!isExtPage) {
-          if (!sender.tab || sender.frameId !== 0) throw Error('无效的朗读请求。');
-          const prefs = await selectionConfig(sender.url);
-          if (!prefs?.speechEnabled || prefs.speechEngine !== 'voicestudio') throw Error('朗读设置已改变。');
-        }
-        const modelDir = await getCustomModelDir();
-        return requestNative({action:'voicestudio',text:msg.text,profileId:msg.profileId,url,speed,...(modelDir ? {modelDir} : {})},180000,true,120000);
-      }).then(reply,err=>reply({error:err.message})).catch(()=>{});
-      return true;
-    }
     if (msg.type !== 'kitten-speech') return;
     if (typeof msg.text !== 'string' || !msg.text.trim() || msg.text.length > 150 ||
         typeof msg.voice !== 'string' || msg.voice.length > 16) return;

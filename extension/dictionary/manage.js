@@ -61,7 +61,7 @@
     file.value='';
     if (!source || (mode==='replace' && !confirm(`成功导入后会替换 ${current.name}，继续吗？`))) return;
     run(()=>new Promise((resolve,reject)=>{
-      const worker=new Worker('dictionary/importer.js');
+      const worker=new Worker(globalThis.chrome?.runtime?.getURL ? chrome.runtime.getURL('dictionary/importer.js') : '../dictionary/importer.js');
       progress.hidden=false;
       progress.value=0;
       worker.onerror=()=>{ worker.terminate(); reject(new Error('导入进程异常，请检查文件。')); };

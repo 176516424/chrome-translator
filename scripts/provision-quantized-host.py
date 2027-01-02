@@ -16,7 +16,7 @@ import sys
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / 'native-host' / 'models'
+MODELS = ROOT / 'models'
 
 TARGETS = {
     'nllb': {

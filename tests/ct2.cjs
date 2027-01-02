@@ -4,10 +4,10 @@ const {spawnSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const cases = [
   ['health', { action: 'health' }],
-  ['health_parent_dir', { action: 'health', modelDir: path.join(root, 'native-host') }],
+  ['health_parent_dir', { action: 'health', modelDir: root }],
   ['health_missing_dir', { action: 'health', modelDir: 'G:\\__nonexistent_suishouyi_models__' }],
   ['en_zh', { pair: 'en_zh', text: 'Hello world!', model: 'opus-mt' }],
-  ['en_zh_parent_dir', { pair: 'en_zh', text: 'Hello world!', model: 'opus-mt', modelDir: path.join(root, 'native-host') }],
+  ['en_zh_parent_dir', { pair: 'en_zh', text: 'Hello world!', model: 'opus-mt', modelDir: root }],
   ['missing_dir_translate', { pair: 'en_zh', text: 'Hello', model: 'opus-mt', modelDir: 'G:\\__nonexistent_suishouyi_models__' }],
   ['unc_dir_translate', { pair: 'en_zh', text: 'Hello', model: 'opus-mt', modelDir: '\\\\server\\share\\models' }],
   ['nllb_unk', { pair: 'en_zh', text: 'I forgot to bring my umbrella this morning.', model: 'nllb-600m' }],
@@ -18,7 +18,6 @@ const cases = [
   ['write_proof', { action: 'write', mode: 'proof', text: 'He go to school yesterday.' }],
   ['write_formal', { action: 'write', mode: 'rewrite', style: 'more-formal', text: 'Hey, can you send me the file ASAP?' }],
   ['write_hk', { action: 'write', mode: 'rewrite', style: 'hk-english', text: 'Please check the attached file and let me know what you think.' }],
-  ['voicestudio_bad_url', { action: 'voicestudio_profiles', url: 'https://example.com' }],
   ['xx', { pair: 'xx', text: 'test' }],
 ];
 const input = Buffer.concat(cases.map(([, payload]) => {
@@ -26,7 +25,7 @@ const input = Buffer.concat(cases.map(([, payload]) => {
   const header = Buffer.alloc(4); header.writeUInt32LE(bytes.length);
   return Buffer.concat([header, bytes]);
 }));
-const r=spawnSync('cmd.exe',['/d','/c','native-host\\launch.cmd'],{cwd:root,input,timeout:120000});
+const r=spawnSync('cmd.exe',['/d','/c','runtime\\launch.cmd'],{cwd:root,input,timeout:120000});
 assert.equal(r.status,0,String(r.stderr));
 let bytes=r.stdout;
 let writingReady=false;
@@ -38,6 +37,7 @@ for(const [name] of cases){
     assert(Array.isArray(reply.ct2_models) && reply.ct2_models.includes('opus-mt'));
     assert.equal(typeof reply.syntax, 'boolean');
     assert.equal(typeof reply.writing, 'boolean');
+    assert.equal('voicestudio' in reply, false);
     if (name==='health') writingReady=reply.writing;
     assert(typeof reply.models_dir === 'string' && reply.models_dir.endsWith('models'));
   } else if (name==='health_missing_dir') {
@@ -61,7 +61,7 @@ for(const [name] of cases){
     } else {
       assert.equal(reply.available, false);
     }
-  } else if (name==='xx' || name==='bad_model' || name==='voicestudio_bad_url') {
+  } else if (name==='xx' || name==='bad_model') {
     assert(reply.error);
   } else {
     assert.match(reply.result, name==='zh_en' ? /[a-z]/i : /\p{Script=Han}/u);

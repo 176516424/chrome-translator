@@ -7,7 +7,7 @@ const input = Buffer.concat(voices.map(voice=>{
   header.writeUInt32LE(b.length);
   return Buffer.concat([header,b]);
 }));
-const result = spawnSync('cmd.exe',['/d','/c','native-host\\launch.cmd'],{
+const result = spawnSync('cmd.exe',['/d','/c','runtime\\launch.cmd'],{
   cwd:require('node:path').resolve(__dirname,'..'), input, timeout:90000,maxBuffer:10000000
 });
 assert.equal(result.status,0,String(result.stderr).slice(-500));

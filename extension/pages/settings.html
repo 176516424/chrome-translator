@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <title>随手译 · 设置</title>
-  <link rel="stylesheet" href="shared/theme.css">
+  <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="settings.css">
-  <script defer src="shared/text.js"></script>
-  <script defer src="ct2-engine.js"></script>
-  <script defer src="engine.js"></script>
-  <script defer src="journal.js"></script>
-  <script defer src="speech.js"></script>
-  <script defer src="shared/preferences.js"></script>
-  <script defer src="vocabulary.js"></script>
-  <script defer src="favorite.js"></script>
-  <script defer src="dictionary/database.js"></script>
-  <script defer src="dictionary/manage.js"></script>
+  <script defer src="../shared/text.js"></script>
+  <script defer src="../engines/ct2-engine.js"></script>
+  <script defer src="../engines/engine.js"></script>
+  <script defer src="../background/journal.js"></script>
+  <script defer src="../engines/speech.js"></script>
+  <script defer src="../shared/preferences.js"></script>
+  <script defer src="../engines/vocabulary.js"></script>
+  <script defer src="../engines/favorite.js"></script>
+  <script defer src="../dictionary/database.js"></script>
+  <script defer src="../dictionary/manage.js"></script>
   <script defer src="settings.js"></script>
 </head>
 <body>
-  <header><img src="icon32.png" alt=""><strong>随手译 · 设置</strong><small id="version"></small></header>
+  <header><img src="../assets/icon32.png" alt=""><strong>随手译 · 设置</strong><small id="version"></small></header>
   <main>
   <nav aria-label="设置分类"></nav>
   <fieldset disabled id="panel">
@@ -43,12 +43,9 @@
     </section>
     <section>
       <strong>本机离线朗读</strong>
-      <label>朗读引擎<select id="speechEngine"><option value="system">系统语音</option><option value="kitten">KittenTTS 离线 CPU（美式）</option><option value="voicestudio">VoiceStudio 本地克隆音色（中英）</option></select></label>
+      <label>朗读引擎<select id="speechEngine"><option value="system">系统语音</option><option value="kitten">KittenTTS 离线 CPU（美式）</option></select></label>
       <label>KittenTTS 音色<select id="kittenVoice"><option>Jasper</option><option>Bella</option><option>Luna</option><option>Bruno</option><option>Rosie</option><option>Hugo</option><option>Kiki</option><option>Leo</option></select></label>
-      <label>VoiceStudio 接口地址<input id="voiceStudioUrl" type="url" placeholder="http://127.0.0.1:3900"></label>
-      <label>VoiceStudio 克隆音色<select id="voiceStudioProfile"><option value="">请先刷新音色列表</option></select></label>
-      <div class="row"><button type="button" id="refreshVoiceStudio">刷新克隆音色列表</button><small id="voiceStudioStatus" role="status"></small></div>
-      <p>KittenTTS 与离线中英共用本机注册，首次合成需要加载模型；VoiceStudio 克隆音色已内置在 <code>native-host/voicestudio/</code>（无需外部服务或端口，支持中英文；也可填本机回环地址覆盖）。严格口音对照及合成失败时回退至系统本地语音。两项自动朗读都开启时，先读原文再读译文。</p>
+      <p>KittenTTS 与离线中英共用本机注册，首次合成需要加载模型。严格口音对照及合成失败时回退至系统本地语音。两项自动朗读都开启时，先读原文再读译文。</p>
       <label><input id="speechEnabled" type="checkbox"> 启用朗读</label>
       <label><input id="autoOriginal" type="checkbox"> 翻译后自动朗读原文</label>
       <label><input id="autoTranslation" type="checkbox"> 翻译后自动朗读译文</label>

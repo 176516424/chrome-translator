@@ -1,4 +1,4 @@
-const selectionFiles = ['shared/text.js','speech.js','writing.js','favorite.js','dictionary/render.js','selection.js','page-reader.js'];
+const selectionFiles = ['shared/text.js','engines/speech.js','engines/writing.js','engines/favorite.js','dictionary/render.js','content/selection.js','content/page-reader.js'];
 const menuId = 'translate-selection';
 const scriptId = 'selection-bubble';
 function excluded(host, list) {

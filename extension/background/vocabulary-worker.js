@@ -48,7 +48,7 @@ async function processBook(msg,sender) {
     await bookStore('put',scores,'grammarQuiz');
     return {scores,correct};
   }
-  if (['lookup','add','remove'].includes(msg.action) && !prefs.favorites) return {hidden:true};
+  if (['lookup','add','remove'].includes(msg.action) && !prefs.favorites && !(msg.action==='add' && msg.manual)) return {hidden:true};
   let items = await bookStore('get','items') || [];
   const rulesText=async()=>await bookStore('get','topicRules')||'';
   const retag=async row=>{
@@ -130,6 +130,41 @@ async function processBook(msg,sender) {
       if (!row || row.manualPOS || row.wordType) continue;
       Object.assign(row,cleanClassification(change));
       added++;
+    }
+  } else if (msg.action === 'batch') {
+    if (!Array.isArray(msg.ids) || !msg.ids.length) throw new Error('请先勾选要操作的词条。');
+    const idSet = new Set(msg.ids);
+    if (msg.op === 'delete') {
+      const before = items.length;
+      items = items.filter(x => !idSet.has(x.id));
+      added = before - items.length;
+    } else if (msg.op === 'level') {
+      if (!bookLevels.includes(msg.level)) throw new Error('无效的掌握程度。');
+      for (const row of items) {
+        if (!idSet.has(row.id)) continue;
+        row.level = msg.level;
+        row.interval = null;
+        added++;
+      }
+    } else if (msg.op === 'tags') {
+      const extraTags = typeof msg.tags === 'string' && msg.tags.trim() ? bookField(msg.tags, 300) : '';
+      const extraTopics = typeof msg.topicText === 'string' && msg.topicText.trim() ? topicNames(msg.topicText) : [];
+      if (!extraTags && !extraTopics.length) throw new Error('请输入要添加的标签或主题。');
+      const tagTokens = extraTags ? extraTags.split(/[,，、]+/).map(s => s.trim()).filter(Boolean) : [];
+      for (const row of items) {
+        if (!idSet.has(row.id)) continue;
+        if (tagTokens.length) {
+          const mergedTags = [...new Set([...String(row.tags || '').split(/[,，、]+/).map(s => s.trim()).filter(Boolean), ...tagTokens])].join('、');
+          row.tags = bookField(mergedTags, 300);
+        }
+        if (extraTopics.length) {
+          row.topics = topicNames([...new Set([...(row.topics || []), ...extraTopics])].join(','));
+          row.manualTopics = true;
+        }
+        added++;
+      }
+    } else {
+      throw new Error('不支持的批量操作。');
     }
   } else if (['edit','delete','review','again','changeContext'].includes(msg.action)) {
     const row = items.find(x=>x.id===msg.id);

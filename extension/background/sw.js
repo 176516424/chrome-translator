@@ -1,6 +1,6 @@
-importScripts('speech-worker.js', 'journal.js', 'shared/text.js', 'google-engine.js', 'ct2-engine.js', 'speech.js', 'shared/preferences.js', 'selection-worker.js');
-importScripts('vocabulary.js','shared/quiz.js','vocabulary-worker.js','reminders.js');
-importScripts('dictionary/database.js','shared/grammar.js');
+importScripts('speech-worker.js', 'journal.js', '../shared/text.js', '../engines/google-engine.js', '../engines/ct2-engine.js', '../engines/speech.js', '../shared/preferences.js', 'selection-worker.js');
+importScripts('../engines/vocabulary.js','../shared/quiz.js','vocabulary-worker.js','reminders.js');
+importScripts('../dictionary/database.js','../shared/grammar.js');
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type !== 'journal' || sender.id !== chrome.runtime.id) return;

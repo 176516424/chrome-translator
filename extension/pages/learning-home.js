@@ -52,4 +52,4 @@ for (const [id,delta] of [['monthBefore',-1],['monthAfter',1]]) $(id).onclick=()
 $('monthToday').onclick=()=>{selectedDay=reviewDay();drawLearningCalendar();};
 $('weekReport').onclick=()=>{monthView=false;drawLearningReport();};
 $('monthReport').onclick=()=>{monthView=true;drawLearningReport();};
-$('goalSettings').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('settings.html#learning')});
+$('goalSettings').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('pages/settings.html#learning')});

@@ -16,8 +16,8 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-LLAMA_DIR = ROOT / 'native-host' / 'llama'
-MODEL_DIR = ROOT / 'native-host' / 'models' / 'writing-q4'
+LLAMA_DIR = ROOT / 'runtime' / 'llama'
+MODEL_DIR = ROOT / 'models' / 'writing-q4'
 
 LLAMA_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b13914/llama-b13914-bin-win-cpu-x64.zip'
 MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf'

@@ -1,4 +1,4 @@
-const speechDefaults = { speechEngine:'system', kittenVoice:'Jasper', voiceStudioUrl:'http://127.0.0.1:3900', voiceStudioProfile:'', speechEnabled:true, autoOriginal:false, autoTranslation:false,
+const speechDefaults = { speechEngine:'system', kittenVoice:'Jasper', speechEnabled:true, autoOriginal:false, autoTranslation:false,
   speechRate:'1', speechVolume:'100', englishVoice:'', englishAccent:'en-US', chineseVoice:'' };
 
 function localVoices() {
@@ -86,27 +86,16 @@ function createReader(notify) {
     const prefetch = new Map();
     function canUseRemote(item) {
       if (!item || item.strict || fallback) return false;
-      if (prefs.speechEngine === 'kitten') return item.lang.split('-')[0] === 'en';
-      if (prefs.speechEngine === 'voicestudio') return Boolean(prefs.voiceStudioProfile);
-      return false;
+      return prefs.speechEngine === 'kitten' && item.lang.split('-')[0] === 'en';
     }
     function remoteChunk(i) {
       if (!prefetch.has(i)) {
         const item = queue[i];
-        const msg = prefs.speechEngine === 'voicestudio'
-          ? {
-              type:'voicestudio-speech',
-              text:item.text,
-              profileId:prefs.voiceStudioProfile,
-              url:prefs.voiceStudioUrl || 'http://127.0.0.1:3900',
-              speed:String(Math.min(2,Math.max(.5,Number(item.rate || prefs.speechRate) || 1))),
-            }
-          : {
-              type:'kitten-speech',
-              text:item.text,
-              voice:prefs.kittenVoice || 'Jasper',
-            };
-        prefetch.set(i, chrome.runtime.sendMessage(msg));
+        prefetch.set(i, chrome.runtime.sendMessage({
+          type:'kitten-speech',
+          text:item.text,
+          voice:prefs.kittenVoice || 'Jasper',
+        }));
       }
       return prefetch.get(i);
     }
@@ -130,15 +119,13 @@ function createReader(notify) {
         } else next();
       }
       if (canUseRemote(queue[index])) {
-        const isClone = prefs.speechEngine === 'voicestudio';
-        const engineLabel = isClone ? 'VoiceStudio' : 'KittenTTS';
-        notify(`${engineLabel} · 正在本机合成…`);
+        notify('KittenTTS · 正在本机合成…');
         function retry(error) {
           if (token !== generation || fallback) return;
           releaseAudio();
           prefetch.clear();
           fallback = true;
-          notify(`${engineLabel}：${error.message} 尝试系统语音。`);
+          notify(`KittenTTS：${error.message} 尝试系统语音。`);
           next();
         }
         remoteChunk(index).then(reply=>{
@@ -147,7 +134,7 @@ function createReader(notify) {
           const mime = reply.mime || 'audio/wav';
           const player = audio = new Audio(`data:${mime};base64,` + reply.wav);
           player.volume = Number(prefs.speechVolume ?? 100)/100;
-          player.playbackRate = isClone ? 1 : Math.min(2,Math.max(.5,Number(rate || prefs.speechRate) || 1));
+          player.playbackRate = Math.min(2,Math.max(.5,Number(rate || prefs.speechRate) || 1));
           player.onended = ()=>{ releaseAudio(); advance(); };
           player.onerror = ()=>retry(Error('音频播放失败。'));
           return player.play().then(()=>{

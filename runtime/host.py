@@ -61,7 +61,6 @@ def health(data=None):
         return all(importlib.util.find_spec(name) is not None for name in modules)
     words_ok = has('simplemma', 'symspellpy', 'rapidfuzz')
     from syntax import syntax_available
-    from voicestudio import bundled_available
     from writing_llm import writing_available
     raw_dir = data.get('modelDir')
     try:
@@ -77,7 +76,6 @@ def health(data=None):
             'words': words_ok,
             'syntax': False,
             'writing': False,
-            'voicestudio': bundled_available(raw_dir),
         }
     ct2_models = available_ct2_models(models) if has('ctranslate2', 'sentencepiece') else []
     ct2_ok = bool(ct2_models)
@@ -93,7 +91,6 @@ def health(data=None):
         'words': words_ok,
         'syntax': syntax_available(models),
         'writing': writing_available(models),
-        'voicestudio': bundled_available(raw_dir),
     }
 
 
@@ -196,12 +193,6 @@ def main():
             elif data.get('action') == 'speech':
                 from kitten import speak
                 reply = speak(data)
-            elif data.get('action') == 'voicestudio_profiles':
-                from voicestudio import list_profiles
-                reply = list_profiles(data)
-            elif data.get('action') == 'voicestudio':
-                from voicestudio import speak_voicestudio
-                reply = speak_voicestudio(data)
             elif data.get('action') == 'syntax':
                 from syntax import analyze_syntax
                 reply = analyze_syntax(data)

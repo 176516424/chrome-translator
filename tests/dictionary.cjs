@@ -137,11 +137,11 @@ const server=http.createServer((req,res)=>{
   }
   if(req.url==='/grammar.js'){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
-    return res.end(fs.readFileSync(path.join(__dirname,'../shared/grammar.js')));
+    return res.end(fs.readFileSync(path.join(__dirname,'../extension/shared/grammar.js')));
   }
   if(['/database.js','/csv.js','/mdx.js','/importer.js'].includes(req.url)){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
-    return res.end(fs.readFileSync(path.join(__dirname,'../dictionary',req.url.slice(1))));
+    return res.end(fs.readFileSync(path.join(__dirname,'../extension/dictionary',req.url.slice(1))));
   }
   res.writeHead(404).end();
 });

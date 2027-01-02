@@ -3,7 +3,20 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const read = file => fs.readFileSync(path.resolve(__dirname,'..',file),'utf8');
+const extRoot = path.resolve(__dirname,'..','extension');
+const extMap = {
+  'popup.html':'pages/popup.html', 'settings.html':'pages/settings.html', 'book.html':'pages/book.html',
+  'journal-worker.js':'background/sw.js', 'sw.js':'background/sw.js',
+  'journal.js':'background/journal.js', 'selection-worker.js':'background/selection-worker.js',
+  'speech-worker.js':'background/speech-worker.js', 'vocabulary-worker.js':'background/vocabulary-worker.js',
+  'reminders.js':'background/reminders.js',
+  'selection.js':'content/selection.js', 'page-reader.js':'content/page-reader.js',
+  'engine.js':'engines/engine.js', 'ct2-engine.js':'engines/ct2-engine.js',
+  'google-engine.js':'engines/google-engine.js', 'writing.js':'engines/writing.js',
+  'speech.js':'engines/speech.js', 'favorite.js':'engines/favorite.js', 'vocabulary.js':'engines/vocabulary.js',
+};
+const extPath = file => path.resolve(extRoot, extMap[file] || file);
+const read = file => fs.readFileSync(extPath(file),'utf8');
 function environment(files,options={}) {
   const ctx = vm.createContext({AbortController,AbortSignal,crypto,TextEncoder,URL,URLSearchParams,DOMException,clearTimeout,setTimeout,...options});
   ctx.importScripts = (...list) => list.forEach(file => vm.runInContext(read(file),ctx,{filename:file}));
@@ -12,12 +25,15 @@ function environment(files,options={}) {
 }
 test('extension pages reference existing assets and IDs',() => {
   const m = JSON.parse(read('manifest.json'));
-  for (const page of [m.action.default_popup,m.options_page,'book.html']) {
-    const html = read(page);
+  for (const page of [m.action.default_popup,m.options_page,'pages/book.html']) {
+    const pageAbs = path.resolve(extRoot, page);
+    const pageDir = path.dirname(pageAbs);
+    const html = fs.readFileSync(pageAbs, 'utf8');
     const scripts = [];
     for (const [,file] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
-      assert(fs.existsSync(path.resolve(__dirname,'..',file)),file);
-      if (file.endsWith('.js')) scripts.push(read(file));
+      const assetAbs = path.resolve(pageDir, file);
+      assert(fs.existsSync(assetAbs), `${page} -> ${file}`);
+      if (file.endsWith('.js')) scripts.push(fs.readFileSync(assetAbs, 'utf8'));
     }
     new vm.Script(scripts.join('\n'));
     for (const [,id] of scripts.join('\n').matchAll(/\$\('([\w-]+)'\)/g)) assert(html.includes(`id="${id}"`),id);
@@ -898,7 +914,7 @@ test('manifest: side_panel default_path points to existing page', () => {
   const manifest = JSON.parse(read('manifest.json'));
   assert(manifest.permissions.includes('sidePanel'));
   const target = (manifest.side_panel?.default_path || '').split('?')[0];
-  assert(target && fs.existsSync(path.resolve(__dirname,'..',target)));
+  assert(target && fs.existsSync(path.resolve(extRoot,target)));
 });
 
 // C1: one-way online → local engine fallback
@@ -1046,72 +1062,6 @@ test('ct2 engine: forwards ct2Model and ct2ModelDir preferences and returns acti
   );
 });
 
-test('speech: VoiceStudio cloned voice synthesis, prefetch and fallback', async () => {
-  const sent = [];
-  const players = [];
-  const utterances = [];
-  let shouldFail = false;
-  class FakeAudio {
-    constructor(src) { this.src = src; this.volume = 1; this.playbackRate = 1; players.push(this); }
-    play() { return Promise.resolve(); }
-    pause() {}
-    removeAttribute() {}
-  }
-  const chrome = {
-    runtime: {
-      sendMessage: async (msg) => {
-        sent.push(msg);
-        if (shouldFail) return { error: 'VoiceStudio 后端未运行。' };
-        return { wav: 'UklGRg==', mime: 'audio/wav' };
-      },
-    },
-  };
-  const ctx = environment(['speech.js'], {
-    Audio: FakeAudio,
-    chrome,
-    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
-    speechSynthesis: {
-      getVoices: () => [{ lang: 'zh-CN', localService: true, voiceURI: 'zh' }],
-      speaking: false, pending: false,
-      speak: u => utterances.push(u),
-      cancel() {},
-    },
-  });
-  const btn = { textContent: '读', dataset: {}, setAttribute() {} };
-  const prefs = {
-    speechEnabled: true,
-    speechEngine: 'voicestudio',
-    voiceStudioUrl: 'http://127.0.0.1:3900',
-    voiceStudioProfile: 'my-voice-1',
-    speechVolume: '100',
-    speechRate: '1.2',
-  };
-  let finished = 0;
-  ctx.createReader(() => {}).play([
-    { code: 'zh', text: '你好世界。', button: btn },
-    { code: 'en', text: 'Hello world.', button: btn },
-  ], prefs, () => finished++);
-  await new Promise(r => setImmediate(r));
-  await new Promise(r => setImmediate(r));
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].type, 'voicestudio-speech');
-  assert.equal(sent[0].profileId, 'my-voice-1');
-  assert.equal(sent[0].speed, '1.2');
-  assert.equal(sent[1].text, 'Hello world.');
-  assert.equal(players[0].playbackRate, 1);
-  players[0].onended();
-  await new Promise(r => setImmediate(r));
-  players[1].onended();
-  assert.equal(finished, 1);
-
-  shouldFail = true;
-  ctx.createReader(() => {}).play([{ code: 'zh', text: '回退测试。', button: btn }], prefs);
-  await new Promise(r => setImmediate(r));
-  await new Promise(r => setImmediate(r));
-  assert.equal(utterances.length, 1);
-  assert.equal(utterances[0].text, '回退测试。');
-});
-
 test('quantized engine consolidation: legacy engines removed from UI and routing', () => {
   const ctx = environment(['shared/text.js', 'engine.js'], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -1152,6 +1102,10 @@ test('quantized engine consolidation: legacy engines removed from UI and routing
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'self'");
   assert(!fs.existsSync(path.resolve(__dirname, '..', 'native-engine.js')));
   assert(!fs.existsSync(path.resolve(__dirname, '..', 'vendor')));
+  assert(!/voicestudio/i.test(read('settings.html')));
+  assert(!/voicestudio/i.test(read('speech.js')));
+  assert(!fs.existsSync(path.resolve(__dirname, '..', 'runtime', 'voicestudio.py')));
+  assert(!fs.existsSync(path.resolve(__dirname, '..', 'models', 'voicestudio')));
 });
 test('favorite: only allow words and short phrases, reject full sentences', () => {
   let called = 0;
@@ -1216,4 +1170,62 @@ test('vocabulary: CSV/TSV wordlist import with quoted newlines, default topic an
   assert.equal(parsedTsv.items[0].from,'zh');
   assert.deepEqual([...parsedTsv.items[0].topics],['工作英语']);
   assert.equal(parsedTsv.items[0].manualTopics,true);
+});
+
+test('vocabulary worker: manual add and batch level/tags/delete operations', async () => {
+  const store = new Map();
+  const ctx = environment(['vocabulary.js', 'vocabulary-worker.js'], {
+    navigator: { locks: { request: (_name, fn) => fn() } },
+    localDatabase: async (_db, _store, op, val, key) => {
+      if (op === 'get') return store.get(val);
+      if (op === 'put') { store.set(key, val); return true; }
+    },
+    journalConfig: async () => ({ dir: null }),
+    journalPermission: { mode: 'readwrite' },
+    selectionConfig: async () => null,
+    grammarIndex: async () => new Map(),
+    classifyEntry: item => ({ wordType: '单词', partsOfSpeech: [], lemma: item.text.toLowerCase() }),
+    dictionaryKey: text => text.trim().toLowerCase(),
+    updateReviewBadge: async () => {},
+    chrome: {
+      runtime: {
+        id: 'test-ext',
+        getURL: () => 'chrome-extension://test-ext/',
+        onMessage: { addListener() {} },
+        onStartup: { addListener() {} },
+      },
+      storage: { local: { get: async d => ({ ...d, favorites: false }) } },
+    },
+  });
+  const sender = { id: 'test-ext', url: 'chrome-extension://test-ext/pages/book.html' };
+  const r1 = await ctx.processBook({
+    action: 'add',
+    manual: true,
+    item: { text: 'token', result: '令牌', from: 'en', to: 'zh', level: '学习中', tags: 'auth', note: '' },
+  }, sender);
+  assert(r1.id);
+  const r2 = await ctx.processBook({
+    action: 'add',
+    manual: true,
+    item: { text: 'deploy', result: '部署', from: 'en', to: 'zh', level: '未掌握', tags: 'ops', note: '' },
+  }, sender);
+  assert(r2.id);
+
+  const bLevel = await ctx.processBook({ action: 'batch', ids: [r1.id, r2.id], op: 'level', level: '已掌握' }, sender);
+  assert.equal(bLevel.added, 2);
+  let list = (await ctx.processBook({ action: 'list' }, sender)).items;
+  assert(list.every(x => x.level === '已掌握'));
+
+  const bTags = await ctx.processBook({ action: 'batch', ids: [r1.id], op: 'tags', tags: 'sec, jwt', topicText: '安全' }, sender);
+  assert.equal(bTags.added, 1);
+  list = (await ctx.processBook({ action: 'list' }, sender)).items;
+  const token = list.find(x => x.id === r1.id);
+  assert(token.tags.includes('auth') && token.tags.includes('sec') && token.tags.includes('jwt'));
+  assert(token.topics.includes('安全') && token.manualTopics === true);
+
+  const bDel = await ctx.processBook({ action: 'batch', ids: [r2.id], op: 'delete' }, sender);
+  assert.equal(bDel.added, 1);
+  list = (await ctx.processBook({ action: 'list' }, sender)).items;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, r1.id);
 });

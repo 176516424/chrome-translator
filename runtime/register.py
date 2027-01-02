@@ -23,7 +23,7 @@ def extension_id_from_key(key_b64):
 
 
 def detect_manifest_id():
-    for candidate in (root.parent / 'manifest.json', root.parent / 'extension' / 'manifest.json'):
+    for candidate in (root.parent / 'extension' / 'manifest.json', root.parent / 'manifest.json'):
         if not candidate.is_file():
             continue
         try:

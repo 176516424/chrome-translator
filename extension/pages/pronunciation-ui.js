@@ -227,6 +227,7 @@
   }
 
   function openSyllableWord(word, fallback = '') {
+    globalThis.switchBookTab?.('pronunciation');
     switchPane('syllable');
     void renderSyllableWord(word, fallback);
     $('pronunciationLab').scrollIntoView({behavior:'smooth',block:'nearest'});

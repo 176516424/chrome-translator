@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url');
 const {execFileSync}=require('node:child_process');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sui-page-'));
 const chrome=process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const script=pathToFileURL(path.resolve(__dirname,'../page-reader.js')).href;
+const script=pathToFileURL(path.resolve(__dirname,'../extension/content/page-reader.js')).href;
 const html=`<!doctype html><meta charset="utf-8">
 <nav><p>navigation</p></nav><pre>code</pre><form><p>private</p></form>
 <div contenteditable><p>editing</p></div><p style="display:none">hidden</p>

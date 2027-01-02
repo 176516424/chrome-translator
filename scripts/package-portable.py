@@ -1,13 +1,13 @@
-"""Build a portable Windows distribution of Suishouyi (extension separated from runtime).
+"""Build a portable Windows distribution of Suishouyi mirroring the clean extension/runtime/models layout.
 
 Usage:
-  native-host\\python\\python.exe scripts\\package-portable.py [options]
+  runtime\\python\\python.exe scripts\\package-portable.py [options]
 
 Options:
   --out <dir>        Output directory (default: dist/suishouyi-portable)
   --copy             Always copy files instead of using same-drive hardlinks
   --no-nllb          Exclude models/nllb-600m to save ~601 MB
-  --no-voicestudio   Exclude voicestudio/ cloned voice bundle to save ~4.2 GB
+  --no-writing       Exclude runtime/llama and models/writing-q4 (~1.1 GB)
   --models-dir <dir> External models directory (skips copying models/ and writes runtime/config.json)
 """
 import argparse
@@ -15,20 +15,17 @@ import json
 import os
 from pathlib import Path
 import shutil
-import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-NATIVE = ROOT / 'native-host'
+EXT_SRC = ROOT / 'extension'
+RUNTIME_SRC = ROOT / 'runtime'
+MODELS_SRC = ROOT / 'models'
 DEFAULT_OUT = ROOT / 'dist' / 'suishouyi-portable'
-
-EXT_ROOT_EXTS = {'.html', '.css', '.js'}
-EXT_FIXED_FILES = ('manifest.json', 'LICENSE', 'README.md')
-EXT_SUBDIRS = ('shared', 'dictionary')
 
 RUNTIME_DIRS = ('python', 'packages', 'tools-packages', 'speech-packages')
 BASE_MODEL_DIRS = ('en_zh', 'zh_en', 'kitten-tts-nano-0.8', 'syntax-int8')
 SKIP_DIR_NAMES = {'__pycache__'}
-SKIP_FILE_NAMES = {'host.json', 'config.json'}
+SKIP_ROOT_FILES = {'host.json', 'config.json'}
 
 
 def _transfer_file(src, dst, force_copy=False):
@@ -55,9 +52,7 @@ def _transfer_tree(src_dir, dst_dir, force_copy=False):
         out_root.mkdir(parents=True, exist_ok=True)
         for fname in filenames:
             if fname.endswith('.pyc'):
-                # Keep .pyc inside voicestudio site-packages to avoid slow cold imports
-                if 'voicestudio' not in cur_path.parts:
-                    continue
+                continue
             sp = cur_path / fname
             dp = out_root / fname
             _transfer_file(sp, dp, force_copy=force_copy)
@@ -66,66 +61,35 @@ def _transfer_tree(src_dir, dst_dir, force_copy=False):
     return count, total_bytes
 
 
-def _write_launcher_and_readme(out_dir, models_external=None, include_nllb=True, include_vs=True, include_writing=True):
-    cmd = """@echo off
-chcp 65001 >nul
-setlocal
-echo ============================================
-echo   随手译 便携离线版 - 一键注册本机服务
-echo ============================================
-echo.
-set "CT2_NO_PAUSE=1"
-call "%~dp0runtime\\register.cmd" --auto
-set "rc=%errorlevel%"
-echo.
-if not "%rc%"=="0" (
-  echo [失败] 注册未完成，请检查目录是否完整且位于本机磁盘。
-  pause
-  exit /b %rc%
-)
-echo [完成] 已自动绑定固定扩展 ID，无需手动输入。
-echo.
-echo 下一步（只需操作一次）：
-echo   1. 在 Chrome 地址栏打开 chrome://extensions/
-echo   2. 开启右上角「开发者模式」
-echo   3. 点击「加载已解压的扩展程序」，选择本目录下的 extension 文件夹：
-echo      %~dp0extension
-echo.
-pause
-exit /b 0
-"""
-    (out_dir / '一键注册本机服务.cmd').write_text(cmd, encoding='utf-8')
+def _write_launcher_and_readme(out_dir, models_external=None, include_nllb=True, include_writing=True):
+    launcher = ROOT / '一键注册本机服务.cmd'
+    if launcher.is_file():
+        shutil.copy2(launcher, out_dir / '一键注册本机服务.cmd')
 
     models_note = (
         f'已配置外部模型目录：{models_external}（若移动了该目录，请重新设置）。'
         if models_external
-        else '默认模型已内置在 runtime\\models\\（含 en_zh、zh_en、kitten-tts-nano-0.8、syntax-int8'
+        else '默认模型已内置在 models\\（含 en_zh、zh_en、kitten-tts-nano-0.8、syntax-int8'
              + ('、nllb-600m' if include_nllb else '')
              + ('、writing-q4' if include_writing else '')
              + '）。'
     )
-    vs_note = (
-        '已内置 VoiceStudio 克隆音色（runtime\\voicestudio\\）。'
-        if include_vs
-        else '未打包 VoiceStudio 克隆音色（如需使用请复制 voicestudio\\ 目录或连接本机 3900 服务）。'
-    )
     readme = f"""随手译 · 便携离线量化版使用说明
 ====================================
 
-特点：
-- 默认使用本机 INT8 量化离线中英模型（免下载、免 API、开箱即用）。
-- 扩展目录（extension\\）与大体积运行时（runtime\\）分离，Chrome 加载秒开。
-- manifest.json 已固定扩展 ID，拷到其他 Windows 电脑无需手动粘贴扩展 ID。
+目录结构：
+- extension\\   Chrome 扩展源码（轻量秒加载）
+- runtime\\     本机离线宿主与推理程序（Python / CTranslate2 / ONNX / llama.cpp）
+- models\\      全部本机量化模型（可独立迁移到其他磁盘）
 
 两步启用：
 1. 将整个 suishouyi-portable 文件夹复制到任意 Windows 电脑本机磁盘（如 D:\\suishouyi-portable）。
-2. 双击运行「一键注册本机服务.cmd」。
+2. 双击运行「一键注册本机服务.cmd」（自动绑定固定扩展 ID，无需手动输入）。
 3. 在 Chrome 打开 chrome://extensions/，开启右上角「开发者模式」，
    点击「加载已解压的扩展程序」，选择本目录下的 extension 文件夹。
 
 模型目录说明：
 - {models_note}
-- {vs_note}
 - 如需把模型移到其他磁盘目录（例如 D:\\suishouyi-models），有两种方式：
   方式 A：打开随手译设置 → 常规设置 → 「本地模型目录」，填入路径并保存，点击「检测本机离线服务」确认。
   方式 B：命令行执行：
@@ -144,7 +108,6 @@ def main():
     parser.add_argument('--out', default=str(DEFAULT_OUT), help='Output directory path.')
     parser.add_argument('--copy', action='store_true', help='Always copy files instead of hardlinking.')
     parser.add_argument('--no-nllb', action='store_true', help='Exclude nllb-600m model.')
-    parser.add_argument('--no-voicestudio', action='store_true', help='Exclude voicestudio bundle.')
     parser.add_argument('--no-writing', action='store_true', help='Exclude llama.cpp and writing-q4 model.')
     parser.add_argument('--models-dir', default=None, help='Use external models dir instead of bundling models/.')
     args = parser.parse_args()
@@ -152,6 +115,7 @@ def main():
     out_dir = Path(args.out).resolve()
     ext_dir = out_dir / 'extension'
     rt_dir = out_dir / 'runtime'
+    mod_dir = out_dir / 'models'
 
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -159,36 +123,18 @@ def main():
     rt_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Clean extension/
-    ext_count = 0
-    ext_bytes = 0
-    for item in ROOT.iterdir():
-        if not item.is_file():
-            continue
-        if (item.name in EXT_FIXED_FILES
-                or item.suffix.lower() in EXT_ROOT_EXTS
-                or (item.name.startswith('icon') and item.suffix.lower() == '.png')):
-            shutil.copy2(item, ext_dir / item.name)
+    ext_count, ext_bytes = _transfer_tree(EXT_SRC, ext_dir, force_copy=True)
+    for meta in ('LICENSE', 'README.md'):
+        if (ROOT / meta).is_file():
+            shutil.copy2(ROOT / meta, ext_dir / meta)
             ext_count += 1
-            ext_bytes += item.stat().st_size
-    for sub in EXT_SUBDIRS:
-        src_sub = ROOT / sub
-        if src_sub.is_dir():
-            c, b = _transfer_tree(src_sub, ext_dir / sub, force_copy=True)
-            ext_count += c
-            ext_bytes += b
-
-    # Sanity check: extension/ must not contain runtime/dev folders.
-    for forbidden in ('native-host', 'tests', 'scripts', '.git', 'dist', 'vendor'):
-        if (ext_dir / forbidden).exists():
-            raise RuntimeError(f'Forbidden path found in extension/: {forbidden}')
+            ext_bytes += (ROOT / meta).stat().st_size
 
     # 2. runtime/
     rt_count = 0
     rt_bytes = 0
-    for item in NATIVE.iterdir():
-        if not item.is_file():
-            continue
-        if item.name in SKIP_FILE_NAMES:
+    for item in RUNTIME_SRC.iterdir():
+        if not item.is_file() or item.name in SKIP_ROOT_FILES:
             continue
         if item.suffix.lower() == '.py' or item.name in ('launch.cmd', 'register.cmd'):
             _transfer_file(item, rt_dir / item.name, force_copy=args.copy)
@@ -196,17 +142,20 @@ def main():
             rt_bytes += item.stat().st_size
 
     for dname in RUNTIME_DIRS:
-        src = NATIVE / dname
+        src = RUNTIME_SRC / dname
         if src.is_dir():
             c, b = _transfer_tree(src, rt_dir / dname, force_copy=args.copy)
             rt_count += c
             rt_bytes += b
 
-    if not args.no_writing and (NATIVE / 'llama').is_dir():
-        c, b = _transfer_tree(NATIVE / 'llama', rt_dir / 'llama', force_copy=args.copy)
+    if not args.no_writing and (RUNTIME_SRC / 'llama').is_dir():
+        c, b = _transfer_tree(RUNTIME_SRC / 'llama', rt_dir / 'llama', force_copy=args.copy)
         rt_count += c
         rt_bytes += b
 
+    # 3. models/
+    mod_count = 0
+    mod_bytes = 0
     if args.models_dir:
         models_external = str(Path(args.models_dir).expanduser().resolve())
         (rt_dir / 'config.json').write_text(
@@ -215,34 +164,30 @@ def main():
         )
     else:
         models_external = None
+        mod_dir.mkdir(parents=True, exist_ok=True)
         model_names = list(BASE_MODEL_DIRS)
         if not args.no_nllb:
             model_names.append('nllb-600m')
         if not args.no_writing:
             model_names.append('writing-q4')
         for mname in model_names:
-            src = NATIVE / 'models' / mname
+            src = MODELS_SRC / mname
             if src.is_dir():
-                c, b = _transfer_tree(src, rt_dir / 'models' / mname, force_copy=args.copy)
-                rt_count += c
-                rt_bytes += b
-
-    if not args.no_voicestudio and (NATIVE / 'voicestudio').is_dir():
-        c, b = _transfer_tree(NATIVE / 'voicestudio', rt_dir / 'voicestudio', force_copy=args.copy)
-        rt_count += c
-        rt_bytes += b
+                c, b = _transfer_tree(src, mod_dir / mname, force_copy=args.copy)
+                mod_count += c
+                mod_bytes += b
 
     _write_launcher_and_readme(
         out_dir,
         models_external=models_external,
         include_nllb=not args.no_nllb,
-        include_vs=not args.no_voicestudio and (NATIVE / 'voicestudio').is_dir(),
-        include_writing=not args.no_writing and (NATIVE / 'llama').is_dir() and (NATIVE / 'models' / 'writing-q4').is_dir(),
+        include_writing=not args.no_writing and (RUNTIME_SRC / 'llama').is_dir() and (MODELS_SRC / 'writing-q4').is_dir(),
     )
 
     print(f'Portable package ready: {out_dir}')
     print(f'  extension/: {ext_count} files, {ext_bytes / (1024 * 1024):.2f} MB')
     print(f'  runtime/:   {rt_count} files, {rt_bytes / (1024 * 1024):.1f} MB')
+    print(f'  models/:    {mod_count} files, {mod_bytes / (1024 * 1024):.1f} MB')
 
 
 if __name__ == '__main__':

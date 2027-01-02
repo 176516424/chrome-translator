@@ -99,9 +99,31 @@ function selectionActions(text, prefs = {}) {
         (left === undefined ? '' : `;left:${left}px!important;top:${top}px!important`) + '}';
     };
     placeHost();
-    node('style', `section{font:14px/1.55 system-ui,sans-serif;direction:ltr;text-align:left;color:${dark?'#edf2ff':'#1b2944'};background:${dark?'#202a3a':'#fff'};border:1px solid #889bc477;box-shadow:0 5px 24px #0b1b4440;border-radius:13px;padding:5px;max-width:calc(100vw - 42px);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
-      section.card{padding:12px;width:330px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}button{font:inherit;cursor:pointer;color:white;background:#3956c8;border:none;border-radius:8px;padding:4px 10px}button:disabled{opacity:.5}p{margin:9px 0;white-space:pre-wrap;max-height:16vh;overflow:auto;opacity:.75}article{white-space:pre-wrap;font-size:16px;margin:10px 0;max-height:29vh;overflow:auto}small{font-size:12px}`);
-    node('style',`section.bar{display:flex;align-items:center;gap:5px;padding:4px;border-radius:12px}section.card{padding:16px;border-radius:16px;box-shadow:0 12px 40px #0f172a26}header{justify-content:flex-start}header b{margin-right:auto}button{background:#2563eb;font-size:13px;padding:6px 10px;white-space:nowrap}button:hover{filter:brightness(1.06)}button.ghost,header button{background:transparent;color:inherit;border:1px solid #94a3b866}button.ghost:hover{background:#94a3b822;filter:none}button[aria-pressed=true]{background:#1d4ed8;color:white}article{border-top:1px solid #94a3b855;padding:12px 0;font-size:17px}footer{margin-top:8px}small{overflow-wrap:anywhere}button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}`);
+    node('style', `section{font:14px/1.55 system-ui,-apple-system,sans-serif;direction:ltr;text-align:left;color:${dark?'#edf2ff':'#0f172a'};background:${dark?'#1e293b':'#ffffff'};border:1px solid ${dark?'#47556999':'#cbd5e199'};box-shadow:0 12px 32px ${dark?'#02061780':'#0f172a24'},0 2px 6px ${dark?'#02061740':'#0f172a0f'};border-radius:14px;padding:5px;max-width:calc(100vw - 42px);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
+      section.bar{display:flex;align-items:center;gap:5px;padding:4px;border-radius:12px}
+      section.card{padding:12px 14px;width:340px}
+      header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      header{gap:6px;padding-bottom:8px;border-bottom:1px solid ${dark?'#334155':'#e2e8f0'}}
+      header b{margin-right:auto;font-size:12px;font-weight:600;color:${dark?'#94a3b8':'#64748b'};letter-spacing:.01em}
+      .srcRow,.resRow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+      .srcRow{margin:10px 0 8px}
+      .srcRow p{margin:0;flex:1;min-width:0;white-space:pre-wrap;max-height:14vh;overflow:auto;font-size:13px;color:${dark?'#94a3b8':'#475569'};line-height:1.5}
+      .resRow{margin:0 0 10px;padding:9px 11px;border-radius:10px;background:${dark?'#0f172a88':'#f1f5f9'}}
+      .resRow article{margin:0;flex:1;min-width:0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-size:17px;font-weight:500;line-height:1.55;color:${dark?'#f8fafc':'#0f172a'}}
+      button{font:inherit;cursor:pointer;color:#fff;background:#2563eb;border:none;border-radius:8px;font-size:12.5px;font-weight:500;padding:5px 11px;white-space:nowrap;transition:background .15s,filter .15s,border-color .15s}
+      button:hover{filter:brightness(1.06)}
+      button:disabled{opacity:.5;cursor:default}
+      button.ghost,header button{background:transparent;color:${dark?'#cbd5e1':'#334155'};border:1px solid ${dark?'#475569':'#cbd5e1'}}
+      button.ghost:hover,header button:hover{background:${dark?'#33415566':'#e2e8f088'};filter:none}
+      button.iconBtn{padding:3px 7px;min-width:26px;height:26px;font-size:12px;border-radius:7px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}
+      header button{border-color:transparent;color:${dark?'#94a3b8':'#64748b'}}
+      header button[aria-pressed=true]{background:${dark?'#1d4ed8':'#dbeafe'};color:${dark?'#fff':'#1d4ed8'};border-color:${dark?'#3b82f6':'#93c5fd'}}
+      footer{padding-top:8px;border-top:1px solid ${dark?'#334155':'#e2e8f0'}}
+      .actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+      small{font-size:11.5px;color:${dark?'#64748b':'#64748b'};overflow-wrap:anywhere}
+      small.speechNote{display:block;margin-top:4px;color:${dark?'#fb923c':'#c2410c'}}
+      small.speechNote:empty{display:none}
+      button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}`);
     const box = node('section');
     box.setAttribute('role','region');
     box.setAttribute('aria-label','随手译');
@@ -184,19 +206,36 @@ function selectionActions(text, prefs = {}) {
       const header = node('header','',box);
       const title = node('b',selectionTitle(prefs,proof),header);
       if (dictionary) title.textContent='离线词典';
-      const pin = button(header,'固定',() => {
+      const pin = button(header,'📌',() => {
         pinned = !pinned;
-        pin.textContent = pinned ? '取消固定' : '固定';
+        pin.title = pinned ? '取消固定' : '固定';
+        pin.setAttribute('aria-label', pin.title);
         pin.setAttribute('aria-pressed',String(pinned));
         place();
       });
-      button(header,'关闭',close);
-      node('p',query,box).dir = 'auto';
-      const output = node('article','',box);
+      pin.className = 'iconBtn';
+      pin.title = '固定';
+      pin.setAttribute('aria-label','固定');
+      pin.setAttribute('aria-pressed','false');
+      const closeBtn = button(header,'✕',close);
+      closeBtn.className = 'iconBtn';
+      closeBtn.title = '关闭';
+      closeBtn.setAttribute('aria-label','关闭');
+      const srcRow = node('div','',box);
+      srcRow.className = 'srcRow';
+      node('p',query,srcRow).dir = 'auto';
+      const resRow = node('div','',box);
+      resRow.className = 'resRow';
+      const output = node('article','',resRow);
       output.dir = 'auto';
       const footer = node('footer','',box);
       const note = node('small','翻译中…',footer);
       note.setAttribute('role','status');
+      const actions = node('div','',footer);
+      actions.className = 'actions';
+      const speechNote = node('small','',box);
+      speechNote.className = 'speechNote';
+      speechNote.setAttribute('role','status');
       place();
       try {
         if (text.length > 12000) throw new Error('请分段选择，每次不超过 12000 个字符。');
@@ -250,25 +289,27 @@ function selectionActions(text, prefs = {}) {
           }
         } else output.textContent = record.result;
         if (prefs.speechEnabled) {
-          const row = node('footer','',box);
-          const original = node('button','🔊 原文',row);
-          const translated = node('button',proof ? '朗读建议' : '🔊 译文',row);
-          const speechNote = node('small','',box);
-          speechNote.setAttribute('role','status');
+          const original = node('button','🔊',srcRow);
+          original.className = 'iconBtn ghost';
+          original.title = '朗读原文';
+          original.setAttribute('aria-label','朗读原文');
+          const translated = node('button','🔊',resRow);
+          translated.className = 'iconBtn ghost';
+          translated.title = proof ? '朗读建议' : dictionary ? '朗读释义' : '朗读译文';
+          translated.setAttribute('aria-label', translated.title);
           const reader = createReader(text => speechNote.textContent = text);
           signal.addEventListener('abort',reader.stop,{once:true});
-          if (dictionary) translated.textContent='朗读释义';
           bindSpeech(reader,prefs,original,translated,query,record,!dictionary);
         }
         note.textContent = proof ? (record.result === text ? '未发现需修改内容' : '本地建议 · 不改动网页') : web ? 'Google 网页翻译' : '离线量化翻译';
         if (dictionary) note.textContent='离线查词';
         if (!proof && canFavoriteWord(record.headword || query)) {
-          const star = node('button','',footer);
-          star.style.whiteSpace = 'nowrap';
+          const star = node('button','',actions);
+          star.className = 'ghost';
           const context=prefs.keepContext && prefs.granted && query===text && record.from==='en'?selectedContext(range,query,record):null;
           bindFavorite(star,record.headword || query,{...record,context},message => note.textContent=message);
         }
-        button(footer,'复制',async () => {
+        button(actions,'复制',async () => {
           try { await navigator.clipboard.writeText(record.result); note.textContent='已复制'; }
           catch { note.textContent='请手动选择译文复制'; }
         });

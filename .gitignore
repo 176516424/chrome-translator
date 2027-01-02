@@ -1,12 +1,10 @@
-# Offline native-host runtime (large local artifacts provisioned by local-model-console)
-native-host/python/
-native-host/packages/
-native-host/tools-packages/
-native-host/speech-packages/
-native-host/models/
-native-host/voicestudio/
-native-host/host.json
-native-host/config.json
-native-host/llama/
+# Offline runtime and large quantized models
+runtime/python/
+runtime/packages/
+runtime/tools-packages/
+runtime/speech-packages/
+runtime/llama/
+runtime/host.json
+runtime/config.json
+models/
 dist/
-
