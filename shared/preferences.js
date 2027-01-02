@@ -1,3 +1,3 @@
-const translationDefaults = { engine:'web', source:'auto', target:'auto', theme:'system', transformersModel:'opus-mt', transformersDevice:'auto' };
+const translationDefaults = { engine:'web', source:'auto', target:'auto', theme:'system', transformersModel:'opus-mt', transformersDevice:'auto', llmEndpoint:'http://127.0.0.1:11434/v1', llmModel:'qwen2.5:3b', llmApiKey:'' };
 const selectionDefaults = { ...translationDefaults, ...speechDefaults, selection:true, bubble:true,
   wordAssist:false, instant:false, doubleLookup:false, hoverLookup:false, markVocabulary:false, menu:true, hotkey:true, logSelection:true, exclusions:'', localSites:'' };

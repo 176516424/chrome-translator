@@ -1063,3 +1063,233 @@ test('C1: selection web transient failure falls back to CT2 with usedEngine', as
   assert.equal(ct2Calls, 0);
 });
 
+test('llm engine: selection, permission, chat completion, auth and errors', async () => {
+  const calls = [];
+  let allowPermission = true;
+  let nextStatus = 200;
+  let nextBody = { choices: [{ message: { content: '你好，世界！' } }] };
+  const chrome = {
+    storage: {
+      local: {
+        get: async () => ({
+          llmEndpoint: 'http://127.0.0.1:11434/v1/',
+          llmModel: 'qwen2.5:3b',
+          llmApiKey: 'secret-key',
+        }),
+      },
+    },
+    permissions: {
+      contains: async () => allowPermission,
+      request: async () => allowPermission,
+    },
+  };
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: nextStatus >= 200 && nextStatus < 300,
+      status: nextStatus,
+      json: async () => nextBody,
+    };
+  };
+  const ctx = environment(['native-engine.js', 'llm-engine.js', 'engine.js'], {
+    chrome,
+    fetch: fakeFetch,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { documentElement: { dataset: {} } },
+  });
+  assert.equal(ctx.selectedEngine('llm'), 'llm');
+  assert.equal(ctx.normalizeLlmEndpoint('http://127.0.0.1:11434/v1/').base, 'http://127.0.0.1:11434/v1');
+  assert.equal(ctx.normalizeLlmEndpoint('http://127.0.0.1:11434/v1').origin, 'http://127.0.0.1/*');
+  assert.throws(() => ctx.normalizeLlmEndpoint('ftp://example.com/v1'));
+
+  const res = await ctx.translateText('Hello world!\n\nSecond line.', 'en', 'zh', {
+    signal: new AbortController().signal,
+    status() {}, render() {},
+  }, 'llm');
+  assert.equal(res.result, '你好，世界！\n\n你好，世界！');
+  assert.equal(res.usedEngine, 'llm');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer secret-key');
+
+  allowPermission = false;
+  await assert.rejects(
+    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
+    /授权/
+  );
+
+  allowPermission = true;
+  nextStatus = 401;
+  await assert.rejects(
+    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
+    /API Key/
+  );
+
+  nextStatus = 404;
+  await assert.rejects(
+    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
+    /模型/
+  );
+
+  nextStatus = 200;
+  nextBody = { data: [{ id: 'qwen2.5:3b' }] };
+  const ping = await ctx.testLlmConnection({ llmEndpoint: 'http://127.0.0.1:11434/v1', llmModel: 'qwen2.5:3b', llmApiKey: '' });
+  assert.match(ping, /已就绪/);
+});
+
+test('llm isolation: no online fallback in or out', async () => {
+  const calls = [];
+  const ctx = environment(['native-engine.js', 'llm-engine.js', 'engine.js'], {
+    chrome: {
+      permissions: { contains: async () => true, request: async () => true },
+      storage: { local: { get: async d => ({ ...d }) } },
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { documentElement: { dataset: {} } },
+    fetch: async () => { throw new Error('unexpected network'); },
+  });
+  ctx.Translator = function () {};
+  ctx.translateLlm = async () => { calls.push('llm'); const err = new Error('模型不可用'); err.transient = true; throw err; };
+  ctx.translateWeb = async () => { calls.push('web'); const err = new Error('Google 限流'); err.transient = true; throw err; };
+  ctx.translateNative = async () => { calls.push('native'); return { from: 'en', to: 'zh', result: '本地' }; };
+  ctx.translateTransformers = async () => { calls.push('transformers'); return { from: 'en', to: 'zh', result: '本地' }; };
+  ctx.translateCT2 = async () => { calls.push('ct2'); return { from: 'en', to: 'zh', result: '本地' }; };
+  const ui = { signal: new AbortController().signal, status() {}, render() {}, append() {} };
+  assert.equal(ctx.fallbackSupported('llm', 'en', 'zh'), false);
+  assert.equal(vm.runInContext("'llm' in fallbackEngineLabels", ctx), false);
+
+  await assert.rejects(ctx.translateText('Hello', 'en', 'zh', ui, 'llm'), /模型不可用/);
+  assert.deepEqual(calls, ['llm']);
+
+  calls.length = 0;
+  const res = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
+  assert.equal(res.usedEngine, 'native');
+  assert.deepEqual(calls, ['web', 'native']);
+});
+
+test('llm selection-worker: routing, 45s timeout and C1 fallback preserved', async () => {
+  let listener;
+  const event = { addListener() {} };
+  const stored = {
+    engine: 'llm',
+    llmEndpoint: 'http://127.0.0.1:11434/v1',
+    llmModel: 'qwen2.5:3b',
+    llmApiKey: '',
+    exclusions: '',
+    localSites: '',
+  };
+  const timeouts = [];
+  const calls = [];
+  let failLlm = false;
+  const chrome = {
+    runtime: { id: 'test', onInstalled: event, onStartup: event, onMessage: { addListener(fn) { listener = fn; } } },
+    permissions: { onAdded: event, onRemoved: event, getAll: async () => ({ origins: ['https://example.org/*'] }) },
+    storage: { onChanged: event, local: { get: async d => ({ ...d, ...stored }) } },
+    commands: { onCommand: event },
+    contextMenus: { onClicked: event },
+  };
+  const ctx = environment(['speech.js', 'shared/preferences.js', 'selection-worker.js'], {
+    chrome,
+    AbortSignal: {
+      any: (...list) => AbortSignal.any(...list),
+      timeout: ms => { timeouts.push(ms); return AbortSignal.timeout(ms); },
+    },
+    translateWeb: async () => { calls.push('web'); return { from: 'en', to: 'zh', result: '网页' }; },
+    translateNative: async () => { calls.push('native'); return { from: 'en', to: 'zh', result: '本地' }; },
+    translateCT2: async () => { calls.push('ct2'); return { from: 'en', to: 'zh', result: '离线' }; },
+    translateLlm: async (t, s, d, ui) => {
+      calls.push('llm');
+      ui.signal.throwIfAborted();
+      if (failLlm) throw new Error('模型不可用');
+      return { from: 'en', to: 'zh', result: '模型' };
+    },
+  });
+  const sender = { id: 'test', tab: { id: 1 }, documentId: 'page', frameId: 0, url: 'https://example.org' };
+  const ask = (message, who = sender) => new Promise(resolve => listener(message, who, resolve));
+
+  stored.engine = 'llm';
+  stored.llmEndpoint = 'http://127.0.0.1:11434/v1';
+  stored.localSites = 'example.org';
+  assert.equal((await ask({ type: 'selection-config' })).engine, 'llm');
+  stored.llmEndpoint = 'https://api.example.com/v1';
+  assert.equal((await ask({ type: 'selection-config' })).engine, 'native');
+  assert.equal((await ask({ type: 'selection-config' }, { ...sender, url: 'https://other.org' })).engine, 'llm');
+  stored.localSites = '';
+
+  stored.engine = 'llm';
+  stored.llmEndpoint = 'http://127.0.0.1:11434/v1';
+  timeouts.length = 0;
+  calls.length = 0;
+  const llmReply = await ask({ type: 'selection-llm', text: 'Hello', requestId: 1 });
+  assert.equal(llmReply.record.usedEngine, 'llm');
+  assert.equal(llmReply.record.result, '模型');
+  assert.deepEqual(calls, ['llm']);
+  assert.deepEqual(timeouts, [45000]);
+
+  stored.engine = 'web';
+  timeouts.length = 0;
+  calls.length = 0;
+  const webReply = await ask({ type: 'selection-web', text: 'Hello', requestId: 2 });
+  assert.equal(webReply.record.usedEngine, 'web');
+  assert.deepEqual(timeouts, [28000]);
+
+  stored.engine = 'ct2';
+  timeouts.length = 0;
+  calls.length = 0;
+  const ct2Reply = await ask({ type: 'selection-ct2', text: 'Hello', requestId: 3 });
+  assert.equal(ct2Reply.record.usedEngine, 'ct2');
+  assert.deepEqual(calls, ['ct2']);
+  assert.deepEqual(timeouts, [28000]);
+
+  stored.engine = 'llm';
+  failLlm = true;
+  calls.length = 0;
+  const failed = await ask({ type: 'selection-llm', text: 'Hello', requestId: 4 });
+  assert.match(failed.error, /模型不可用/);
+  assert.deepEqual(calls, ['llm']);
+  failLlm = false;
+
+  stored.engine = 'web';
+  const mismatch = await ask({ type: 'selection-llm', text: 'Hello', requestId: 5 });
+  assert.match(mismatch.error, /设置已更改/);
+  assert.equal(typeof ctx.selectionConfig, 'function');
+});
+
+test('selection card title: llm cloud vs local endpoint', () => {
+  const ctx = environment([], { __suiSelection: true });
+  vm.runInContext(read('selection.js'), ctx);
+  const title = ctx.selectionTitle;
+  assert.equal(title({ engine: 'llm', llmEndpoint: 'https://api.openai.com/v1' }, false), '随手译 · 云端 AI');
+  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://127.0.0.1:11434/v1' }, false), '随手译 · 本地/自定义 AI');
+  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://localhost:11434/v1' }, false), '随手译 · 本地/自定义 AI');
+  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://[::1]:11434/v1' }, false), '随手译 · 本地/自定义 AI');
+  assert.equal(title({ engine: 'web' }, false), '随手译 · Google 网页翻译');
+  assert.equal(title({ engine: 'native' }, false), '随手译 · 本地翻译');
+  assert.equal(title({ engine: 'llm', llmEndpoint: 'https://api.openai.com/v1' }, true), '英文纠错 · 本地');
+});
+
+test('llm settings: permission request and manifest optional host permissions', () => {
+  const manifest = JSON.parse(read('manifest.json'));
+  assert(manifest.optional_host_permissions.includes('http://*/*'));
+  assert(manifest.optional_host_permissions.includes('https://*/*'));
+  assert(!manifest.permissions.some(p => p === '<all_urls>' || p.includes('://')));
+  const settings = read('settings.js');
+  assert(settings.includes('chrome.permissions.request'));
+  assert(settings.includes('测试 AI 接口连接'));
+  assert(settings.includes("$('testLlm').onclick"));
+  assert(settings.includes('normalizeLlmEndpoint(prefs.llmEndpoint)'));
+  const saveStart = settings.indexOf("action('save'");
+  const saveEnd = settings.indexOf("$('testLlm').onclick");
+  const saveSegment = settings.slice(saveStart, saveEnd);
+  assert(saveSegment.indexOf('chrome.permissions.request') < saveSegment.indexOf('await local.get(defaults)'));
+  const settingsHtml = read('settings.html');
+  for (const id of ['llmEndpoint', 'llmModel', 'llmApiKey', 'testLlm', 'llmStatus']) {
+    assert(settingsHtml.includes(`id="${id}"`), id);
+  }
+  const popupHtml = read('popup.html');
+  assert(popupHtml.includes('value="llm"'));
+  assert(popupHtml.includes('llm-engine.js'));
+  assert(read('journal-worker.js').includes('llm-engine.js'));
+});
+
+

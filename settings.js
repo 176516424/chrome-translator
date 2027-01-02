@@ -202,6 +202,21 @@ action('save', async () => {
     if (/[\/:*?#@]/.test(name)) throw new Error('请只填写域名，例如 example.org。');
     return new URL('https://' + name).hostname;
   }).join('\n');
+  if (prefs.engine === 'llm') {
+    displayPage('常规设置');
+    const endpoint = normalizeLlmEndpoint(prefs.llmEndpoint);
+    if (!prefs.llmModel.trim()) throw new Error('请先填写模型名称（例如 qwen2.5:3b）。');
+    if (typeof chrome.permissions?.request !== 'function') {
+      throw new Error('当前环境不支持扩展权限申请。请先点击「测试 AI 接口连接」校验连接，或在扩展管理页确认接口地址可访问后再保存。');
+    }
+    let granted = false;
+    try {
+      granted = await chrome.permissions.request({ origins:[endpoint.origin] });
+    } catch {
+      granted = false;
+    }
+    if (!granted) throw new Error('未获得访问该模型接口地址的权限。请先点击「测试 AI 接口连接」完成授权并确认连接可用后再保存。');
+  }
   if (prefs.instant && prefs.engine === 'web' && !window.confirm('在所有已授权且未排除的网站，选中文字会自动发送给 Google。确认开启？')) return '已取消保存。';
   const previous = await local.get(defaults);
   const patch = Object.fromEntries(Object.entries(prefs).filter(([key,value]) => previous[key] !== value));
@@ -218,8 +233,21 @@ action('save', async () => {
   dirty = false;
   if (!journalReady) return '已保存常规设置，记录设置尚未就绪。';
   if ('backupMd' in patch || 'backupJson' in patch) return '已保存。单词本：'+(await bookRequest('sync')).sync;
-  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : prefs.engine === 'transformers' ? '已保存。使用 Transformers.js 本地 AI 翻译。' : '已保存。使用本地翻译。';
+  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : prefs.engine === 'llm' ? '已保存。使用本地/自定义 AI 翻译。' : prefs.engine === 'transformers' ? '已保存。使用 Transformers.js 本地 AI 翻译。' : '已保存。使用本地翻译。';
 });
+$('testLlm').onclick = async () => {
+  const note = $('llmStatus');
+  note.textContent = '正在测试连接…';
+  try {
+    note.textContent = await testLlmConnection({
+      llmEndpoint: $('llmEndpoint').value,
+      llmModel: $('llmModel').value,
+      llmApiKey: $('llmApiKey').value,
+    });
+  } catch (error) {
+    note.textContent = error.message;
+  }
+};
 $('testNativeHost').onclick = () => {
   const note = $('nativeHostStatus');
   note.textContent = '正在检测本机宿主…';

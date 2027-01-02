@@ -1,4 +1,4 @@
-importScripts('speech-worker.js', 'journal.js', 'native-engine.js', 'google-engine.js', 'ct2-engine.js', 'speech.js', 'shared/preferences.js', 'selection-worker.js');
+importScripts('speech-worker.js', 'journal.js', 'native-engine.js', 'google-engine.js', 'llm-engine.js', 'ct2-engine.js', 'speech.js', 'shared/preferences.js', 'selection-worker.js');
 importScripts('vocabulary.js','shared/quiz.js','vocabulary-worker.js','reminders.js');
 importScripts('dictionary/database.js','shared/grammar.js');
 

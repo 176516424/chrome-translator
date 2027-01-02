@@ -99,12 +99,12 @@
     const {signal}=ui;
     signal.throwIfAborted();
     let result;
-    if (prefs.engine==='web' || prefs.engine==='ct2') {
+    if (prefs.engine==='web' || prefs.engine==='ct2' || prefs.engine==='llm') {
       const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
       const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
       signal.addEventListener('abort',abort,{once:true});
       try {
-        const reply=await send({type:prefs.engine==='ct2'?'selection-ct2':'selection-web',page:true,text,requestId,source:prefs.source,target:prefs.target});
+        const reply=await send({type:prefs.engine==='ct2'?'selection-ct2':prefs.engine==='llm'?'selection-llm':'selection-web',page:true,text,requestId,source:prefs.source,target:prefs.target});
         if (!reply?.record) throw new Error(reply?.error || '网页翻译失败。');
         result=reply.record.result;
       } finally {signal.removeEventListener('abort',abort);}
@@ -147,7 +147,7 @@
     options.forEach(el=>el.setAttribute('aria-pressed',String(el.textContent===mode)));
     button('关闭',close);
     const note=control('small',`${rows.length} 段 · ${chars} 字符${limited?' · 已限制范围':''}。`+
-      (prefs.engine==='web'?'开始会将正文分段发送至 Google。':prefs.engine==='ct2'?'使用本机离线中英模型。':'仅使用 Chrome 本地翻译。'));
+      (prefs.engine==='web'?'开始会将正文分段发送至 Google。':prefs.engine==='ct2'?'使用本机离线中英模型。':prefs.engine==='llm'?'使用已配置的本地/自定义 AI 接口。':'仅使用 Chrome 本地翻译。'));
     note.setAttribute('role','status');
     const ui={signal,status:s=>note.textContent=s,append(){},render(){},confirm(name,create){
       note.textContent=`${name}需要下载模型`;
