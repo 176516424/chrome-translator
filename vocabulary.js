@@ -220,8 +220,138 @@ function mergeBook(existing, incoming, prefs) {
   }
   return merged;
 }
+function detectWordlistDelimiter(text) {
+  let tabs = 0, commas = 0, inQuotes = false, started = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') { i++; continue; }
+      inQuotes = !inQuotes;
+      started = true;
+      continue;
+    }
+    if (inQuotes) continue;
+    if (ch === '\n') { if (started) break; continue; }
+    if (ch === '\r') continue;
+    if (ch === '\t') { tabs++; started = true; }
+    else if (ch === ',') { commas++; started = true; }
+    else if (!/\s/.test(ch)) started = true;
+  }
+  return tabs && tabs >= commas ? '\t' : ',';
+}
+function parseCsvRows(text, delimiter) {
+  const rows = [];
+  let row = [], cell = '', inQuotes = false;
+  const endCell = () => { row.push(cell.trim()); cell = ''; };
+  const endRow = () => {
+    endCell();
+    if (row.some(Boolean)) rows.push(row);
+    row = [];
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else if (ch === '\r') {
+        if (text[i + 1] === '\n') i++;
+        cell += '\n';
+      } else cell += ch;
+      continue;
+    }
+    if (ch === '"' && !cell) { inQuotes = true; continue; }
+    if (ch === delimiter) { endCell(); continue; }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      endRow();
+      continue;
+    }
+    cell += ch;
+  }
+  if (cell || row.length) endRow();
+  return rows;
+}
+function parseWordlist(raw, defaults = {}) {
+  if (typeof raw !== 'string') throw new Error('文件内容无效。');
+  let defaultTopics = [];
+  const source = typeof defaults === 'string' ? defaults
+    : defaults?.defaultTopics ?? defaults?.defaultTopic ?? defaults?.topics ?? defaults?.topic ?? '';
+  if (Array.isArray(source)) defaultTopics = topicNames(source.join(','));
+  else if (typeof source === 'string' && source.trim()) defaultTopics = topicNames(source);
+  const text = raw.replace(/^\uFEFF/, '');
+  const firstLine = text.split(/\r?\n/).find(line => line.trim()) || '';
+  if (!firstLine) throw new Error('未找到可导入的词条。');
+  const rows = parseCsvRows(text, detectWordlistDelimiter(text));
+  const patterns = {
+    word: /^(word|term|front|english|原文|单词|词头)$/i,
+    result: /^(definition|meaning|translation|back|chinese|译文|释义|中文)$/i,
+    tags: /^(tags?|标签)$/i,
+    note: /^(notes?|remarks?|备注)$/i,
+    lemma: /^(lemma|base|原形|词元)$/i,
+    topics: /^(topics?|主题)$/i,
+  };
+  let columns = { word:0, result:1, tags:2, note:3, lemma:4, topics:-1 };
+  let start = 0;
+  const first = rows[0] || [];
+  if (patterns.word.test((first[0] || '').trim()) && first.some(cell => patterns.result.test(cell.trim()))) {
+    start = 1;
+    columns = Object.fromEntries(Object.keys(patterns).map(key => [key, -1]));
+    for (const [key, pattern] of Object.entries(patterns)) {
+      const index = first.findIndex(cell => pattern.test(cell.trim()));
+      if (index >= 0) columns[key] = index;
+    }
+    if (columns.word < 0) columns.word = 0;
+    if (columns.result < 0) columns.result = 1;
+  }
+  const cellOf = (row, key) => columns[key] >= 0 ? (row[columns[key]] || '').trim() : '';
+  const items = [];
+  for (const row of rows.slice(start)) {
+    if (items.length >= 10000) break;
+    const word = cellOf(row, 'word');
+    const def = cellOf(row, 'result');
+    if (!word || !def) continue;
+    const isEn = /[a-z]/i.test(word);
+    const item = {
+      text: word,
+      result: def,
+      from: isEn ? 'en' : 'zh',
+      to: isEn ? 'zh' : 'en',
+      tags: cellOf(row, 'tags'),
+      note: cellOf(row, 'note'),
+    };
+    const lemma = cellOf(row, 'lemma');
+    if (lemma) item.lemma = lemma;
+    const rowTopics = cellOf(row, 'topics') ? topicNames(cellOf(row, 'topics').replace(/[;；]/g, ',')) : [];
+    const topics = [...new Set([...defaultTopics, ...rowTopics])];
+    if (topics.length) { item.topics = topics; item.manualTopics = true; }
+    items.push(item);
+  }
+  if (!items.length) throw new Error('未解析到有效词条，请检查是否为 CSV/TSV 格式（至少包含原文与释义两列）。');
+  return { format: bookFormat, items };
+}
 function bookSnapshot(items,ext) {
   if (ext === 'json') return JSON.stringify({format:bookFormat,items},null,2)+'\n';
+  if (ext === 'anki') {
+    const clean = v => String(v ?? '').replace(/\t/g,' ').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br>');
+    const lines = ['#separator:tab','#html:true','#tags column:3'];
+    for (const item of items) {
+      const front = clean(item.text);
+      const backParts = [clean(item.result)];
+      if (item.lemma) backParts.push(`原形：${clean(item.lemma)}`);
+      if (item.note) backParts.push(`备注：${clean(item.note)}`);
+      if (item.partsOfSpeech?.length) backParts.push(`词性：${clean(item.partsOfSpeech.join('、'))}`);
+      for (const ctx of (item.contexts||[]).slice(0,3)) {
+        backParts.push(`例句：${clean(ctx.sentence)}${ctx.meaning?' — '+clean(ctx.meaning):''}`);
+      }
+      const tagSet = new Set();
+      for (const t of item.topics||[]) if (t.trim()) tagSet.add(t.trim().replace(/\s+/g,'_'));
+      for (const t of String(item.tags||'').split(/[,，、\s]+/)) if (t.trim()) tagSet.add(t.trim());
+      if (item.level) tagSet.add(item.level.replace(/\s+/g,'_'));
+      lines.push(`${front}\t${backParts.join('<br>')}\t${[...tagSet].join(' ')}`);
+    }
+    return lines.join('\n')+'\n';
+  }
   const block = value => String(value).split(/\r?\n/).map(s=>'    '+s).join('\n');
   return '# 随手译 · 我的单词本\n\n> 自动生成，请在扩展中编辑。\n\n'+items.map(item=>{
     const info = [`${item.from} → ${item.to}`,item.level,new Date(item.created).toLocaleDateString('zh-CN'),`收藏 ${item.count} 次`];

@@ -1063,3 +1063,41 @@ test('C1: selection web transient failure falls back to CT2 with usedEngine', as
   assert.equal(ct2Calls, 0);
 });
 
+
+test('vocabulary: CSV/TSV wordlist import with quoted newlines, default topic and Anki note/lemma export',()=>{
+  const ctx=environment(['vocabulary.js']);
+  const csv='\uFEFFword,definition,tags,note,lemma\r\n"certificate","证书, 凭证","security","第一行\r\n""引号"" 第二行","certify"\r\n"token","令牌","auth","",""\r\n';
+  const parsed=ctx.parseWordlist(csv,{defaultTopic:'技术英语、证书认证'});
+  assert.equal(parsed.format,'sui-vocabulary-1');
+  assert.equal(parsed.items.length,2);
+  assert.equal(parsed.items[0].result,'证书, 凭证');
+  assert.equal(parsed.items[0].note,'第一行\n"引号" 第二行');
+  assert.equal(parsed.items[0].lemma,'certify');
+  assert.equal(parsed.items[0].from,'en');
+  assert.deepEqual([...parsed.items[0].topics],['技术英语','证书认证']);
+  assert.equal(parsed.items[0].manualTopics,true);
+  assert.equal(parsed.items[1].lemma,undefined);
+  const prefs={ignoreCase:true,keepOrigin:false,initialLevel:'未掌握'};
+  const merged=ctx.mergeBook([],parsed.items,prefs);
+  assert.equal(merged.length,2);
+  assert.equal(merged[0].note,'第一行\n"引号" 第二行');
+  assert.equal(merged[0].lemma,'certify');
+  assert.deepEqual([...merged[0].topics],['技术英语','证书认证']);
+  const round=ctx.mergeBook([],JSON.parse(ctx.bookSnapshot(merged,'json')).items,prefs);
+  assert.equal(round[0].note,merged[0].note);
+  assert.equal(round[0].lemma,'certify');
+  assert.deepEqual([...round[0].topics],[...merged[0].topics]);
+  merged[0].contexts=[{sentence:'Check <b>certificate</b> now.',word:'certificate',offset:6,meaning:'证书',pos:'名词',role:'宾语'}];
+  const anki=ctx.bookSnapshot(merged,'anki');
+  assert(anki.startsWith('#separator:tab\n#html:true\n#tags column:3\n'));
+  assert(anki.includes('原形：certify'));
+  assert(anki.includes('备注：第一行<br>"引号" 第二行'));
+  assert(anki.includes('Check &lt;b&gt;certificate&lt;/b&gt; now.'));
+  assert(anki.includes('技术英语 证书认证 security 未掌握'));
+  const tsv='word\tmeaning\ttags\n苹果\tapple\tfruit\napple\t苹果\tfruit\n';
+  const parsedTsv=ctx.parseWordlist(tsv,'工作英语');
+  assert.equal(parsedTsv.items.length,2);
+  assert.equal(parsedTsv.items[0].from,'zh');
+  assert.deepEqual([...parsedTsv.items[0].topics],['工作英语']);
+  assert.equal(parsedTsv.items[0].manualTopics,true);
+});
