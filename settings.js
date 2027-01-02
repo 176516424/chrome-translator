@@ -17,6 +17,17 @@ for (const name of Object.keys(pages)) {
   document.querySelector('nav').append(item);
 }
 displayPage(location.hash==='#dictionary'?'离线词典':location.hash==='#learning'?'我的单词本':'常规设置');
+{
+  const select = $('engine');
+  const legacy = select?.querySelector('option[value="transformers"]');
+  if (legacy && !select.querySelector('optgroup')) {
+    const group = document.createElement('optgroup');
+    group.label = '高级（未就绪）';
+    legacy.textContent = 'Transformers.js 本地 AI（未就绪：未内置 vendor 运行库）';
+    group.append(legacy);
+    select.append(group);
+  }
+}
 async function showPermissions() {
   const {origins} = await chrome.permissions.getAll();
   $('origins').replaceChildren();

@@ -271,7 +271,7 @@ function changed() {
   if (workMode !== 'translate') return status('仅在本机处理，不写入翻译记录。');
   $('submitLabel').textContent=preferDictionary()?'离线查词':'翻译';
   if (preferDictionary()) return status('短词优先查本地词库，未命中不会联网。');
-  status(engine === 'web' ? '提交时将发送原文至 Google。' : engine === 'ct2' ? '本机离线中英 · CTranslate2 CPU' : engine === 'transformers' ? '使用 Transformers.js 本地 AI 模型（WebGPU / WASM）。' : target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
+  status(engine === 'web' ? '提交时将发送原文至 Google。' : engine === 'ct2' ? '本机离线中英 · CTranslate2 CPU' : engine === 'transformers' ? 'Transformers.js 本地 AI（高级·未就绪）：未内置 vendor 运行库，需运行 node scripts/provision-transformers.mjs 补齐。' : target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
   save();
 }
 function preferences() {
@@ -607,7 +607,7 @@ async function init() {
     if (preferDictionary()) { $('submitLabel').textContent='离线查词'; status('短词优先查本地词库，未命中不会联网。'); }
     else if (engine === 'web') status('网页翻译：提交时将发送原文至 Google。');
     else if (engine === 'ct2') status('本机离线中英 · 首次使用请按设置页说明注册。');
-    else if (engine === 'transformers') status('Transformers.js 本地 AI：浏览器内 WebGPU / WASM 推理。');
+    else if (engine === 'transformers') status('Transformers.js 本地 AI（高级·未就绪）：未内置 vendor 运行库，需运行 node scripts/provision-transformers.mjs 补齐。');
     else if (!globalThis.Translator) status('当前环境不支持翻译，请检查 Chrome 版本和策略。', true);
     else status(target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
   } catch {
