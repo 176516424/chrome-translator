@@ -1,6 +1,6 @@
 nav{display:flex;gap:4px;margin-bottom:9px;background:var(--panel);padding:3px;border:1px solid var(--line);border-radius:12px}
 nav button{flex:1;color:var(--sub);background:transparent;min-height:28px;padding:2px 4px}
-nav button[data-task=grammar],nav button[data-task=proof],nav button[data-task=rewrite]{flex:1.45}
+nav button[data-task=grammar],nav button[data-task=writing]{flex:1.25}
 .grammar .access{display:none}
 body.grammar:not(.window) #input{min-height:50px;max-height:55px}
 body.grammar:not(.window) #output{min-height:178px;max-height:194px}
@@ -17,6 +17,10 @@ body.grammar:not(.window) #output{min-height:178px;max-height:194px}
 .grammarNote summary{cursor:pointer;color:var(--accent);font-weight:600}
 .grammarNote p{margin:5px 0;color:var(--ink);line-height:1.65}
 .grammarCore,.grammarPhrases{font-size:12px;color:var(--sub);margin:3px 0;line-height:1.5}
+.grammarTrans{margin:4px 0;padding:5px 8px;border-radius:7px;background:var(--soft);color:var(--ink);font-size:13px;line-height:1.55}
+.grammarChunks{margin:4px 0;display:grid;gap:3px}
+.grammarChunk{font-size:12px;color:var(--sub);padding:3px 7px;border-inline-start:2px solid var(--accent);background:var(--bg);line-height:1.5}
+.grammarChunk b{color:var(--accent);font-weight:600;margin-right:4px}
 .grammarClause{border-inline-start:3px solid var(--accent);margin:5px 0;padding:3px 6px;background:var(--bg)}
 .grammarClause>small{display:block;color:var(--accent);font-weight:600}
 nav button[aria-pressed=true]{font-weight:650}

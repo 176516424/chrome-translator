@@ -40,6 +40,55 @@ for (const [base,forms] of Object.entries({say:'said',tell:'told',know:'knew kno
 for (const [base,forms] of Object.entries({be:'am is are was were been being',have:'has had',do:'does did done',send:'sent',give:'gave given',find:'found',get:'got gotten',see:'saw seen',go:'went gone',take:'took taken',make:'made',eat:'ate eaten',buy:'bought',write:'wrote written',run:'ran',keep:'kept',come:'came',drink:'drank drunk',build:'built',child:'children',person:'people',man:'men',woman:'women'})) {
   for (const form of forms.split(' ')) grammarIrregular.set(form,base);
 }
+const grammarContractions = new Map([
+  ["don't",{lemma:'do',pos:'动词',types:['动词'],neg:true}],
+  ["doesn't",{lemma:'do',pos:'动词',types:['动词'],neg:true}],
+  ["didn't",{lemma:'do',pos:'动词',types:['动词'],neg:true,past:true}],
+  ["isn't",{lemma:'be',pos:'动词',types:['动词'],neg:true}],
+  ["aren't",{lemma:'be',pos:'动词',types:['动词'],neg:true}],
+  ["wasn't",{lemma:'be',pos:'动词',types:['动词'],neg:true,past:true}],
+  ["weren't",{lemma:'be',pos:'动词',types:['动词'],neg:true,past:true}],
+  ["haven't",{lemma:'have',pos:'动词',types:['动词'],neg:true}],
+  ["hasn't",{lemma:'have',pos:'动词',types:['动词'],neg:true}],
+  ["hadn't",{lemma:'have',pos:'动词',types:['动词'],neg:true,past:true}],
+  ["won't",{lemma:'will',pos:'情态动词',types:['情态动词'],neg:true,future:true}],
+  ["can't",{lemma:'can',pos:'情态动词',types:['情态动词'],neg:true}],
+  ["couldn't",{lemma:'could',pos:'情态动词',types:['情态动词'],neg:true}],
+  ["shouldn't",{lemma:'should',pos:'情态动词',types:['情态动词'],neg:true}],
+  ["wouldn't",{lemma:'would',pos:'情态动词',types:['情态动词'],neg:true}],
+  ["mustn't",{lemma:'must',pos:'情态动词',types:['情态动词'],neg:true}],
+  ["mightn't",{lemma:'might',pos:'情态动词',types:['情态动词'],neg:true}],
+]);
+const grammarUdPosMap = {
+  NOUN:'名词', PROPN:'专有名词', VERB:'动词', AUX:'动词', ADJ:'形容词', ADV:'副词',
+  PRON:'代词', DET:'限定词', ADP:'介词', CCONJ:'连词', SCONJ:'连词', PART:'助词',
+  NUM:'数词', INTJ:'感叹词',
+};
+function applyOnnxTags(tokens, onnxTags) {
+  if (!Array.isArray(onnxTags) || !onnxTags.length) return;
+  const norm = s => String(s || '').toLowerCase().replace(/’/g, "'");
+  const clean = onnxTags.filter(item => item && item.tag !== 'PUNCT' && item.text);
+  let cursor = 0;
+  for (const token of tokens) {
+    if (token.neg || token.pos === '情态动词') continue;
+    const target = norm(token.key);
+    let matchIdx = -1;
+    for (let j = cursor; j < Math.min(clean.length, cursor + 4); j++) {
+      if (norm(clean[j].text) === target) { matchIdx = j; break; }
+    }
+    if (matchIdx === -1) continue;
+    cursor = matchIdx + 1;
+    const mapped = grammarUdPosMap[clean[matchIdx].tag];
+    if (!mapped) continue;
+    if (token.pos === '待确认') {
+      token.pos = mapped;
+      token.types = [...new Set([mapped, ...(clean[matchIdx].tag === 'PROPN' ? ['名词'] : []), ...token.types])];
+    } else if (token.types.includes(mapped) || (token.pos === '限定词' && mapped === '代词')) {
+      token.types = [mapped, ...token.types.filter(t => t !== mapped)];
+      token.pos = mapped;
+    }
+  }
+}
 function dictionaryPOS(definition='') {
   const names={noun:'名词',n:'名词',verb:'动词',v:'动词',vt:'动词',vi:'动词',adjective:'形容词',adj:'形容词',adverb:'副词',adv:'副词',pronoun:'代词',pron:'代词',preposition:'介词',prep:'介词',conjunction:'连词',conj:'连词',article:'冠词',determiner:'限定词',numeral:'数词'};
   const labels=definition.slice(0,200).toLowerCase().match(/\b(?:noun|verb|adjective|adverb|pronoun|preposition|conjunction|article|determiner|numeral)\b|\b(?:n|v|vt|vi|adj|adv|pron|prep|conj)\./g)||[];
@@ -68,6 +117,8 @@ async function grammarIndex(words) {
 }
 function grammarWord(text,index=new Map()) {
   const key=text.toLowerCase();
+  const contraction=grammarContractions.get(key.replace(/’/g,"'"));
+  if (contraction) return {text,key,...contraction,types:[...contraction.types],role:'待确认'};
   const known=w=>grammarLexicon.has(w)||grammarWordOverrides.has(w)||index.get(w)?.length;
   const forms=wordKeys(key);
   let lemma=grammarIrregular.get(key)||key;
@@ -99,9 +150,9 @@ function classifyEntry(item,index=new Map()) {
 const grammarParticiple=t=>!!t && (/ed$/.test(t.key) || /^(been|done|gone|taken|given|seen|written|known|broken|chosen|spoken|sung|eaten|drunk|gotten|sent|made|built|found|kept|left|bought|said|told|thought|heard|understood|meant|met|taught|had|got|read|run)$/.test(t.key));
 function predicateDetails(chain,passive,linking) {
   const first=chain[0], last=chain.at(-1);
-  const future=first.key==='will';
+  const future=first.key==='will' || !!first.future;
   const modal=!future && first.pos==='情态动词';
-  const past=/ed$/.test(first.key)||/^(was|were|did|had|went|took|gave|saw|wrote|knew|broke|chose|spoke|sang|ate|drank|got|ran|came)$/.test(first.key) ||
+  const past=!!first.past || /ed$/.test(first.key)||/^(was|were|did|had|went|took|gave|saw|wrote|knew|broke|chose|spoke|sang|ate|drank|got|ran|came)$/.test(first.key) ||
     (grammarParticiple(first) && first.lemma!==first.key);
   const perfect=chain.some((t,i)=>t.lemma==='have' && grammarParticiple(chain[i+1]));
   const continuous=chain.some((t,i)=>t.lemma==='be' && chain[i+1]?.key.endsWith('ing'));
@@ -111,8 +162,9 @@ function predicateDetails(chain,passive,linking) {
     !future && !past && ['read','put','cut'].includes(first.key)?'时态待确认':(aspect?'':'一般')+time+aspect+'时';
   const voice=passive?'疑似被动语态':linking?'系表结构':'主动语态';
   const reasons=[];
-  if (future) reasons.push('will 表示将来');
+  if (future) reasons.push(first.future?'won\'t 表示将来否定':'will 表示将来');
   if (modal) reasons.push(`${first.text} 表达情态，不单独推断时间`);
+  if (chain.some(t=>t.neg)) reasons.push('含否定缩写');
   if (perfect) reasons.push('have 的相应形式 + 过去分词，表示完成');
   if (continuous) reasons.push('be 的相应形式 + 现在分词，表示进行');
   if (passive) reasons.push('be + 过去分词，主语可能是动作承受者，也可能表示状态');
@@ -170,6 +222,8 @@ function simpleClause(tokens) {
     else t.role=tail;
     if (['主语','宾语','介词短语','不定式'].includes(t.role) && has(t,'名词') && !det(t) && t.pos!=='代词' &&
         t.pos!=='介词' && !(has(t,'形容词') && has(tokens[i+1],'名词')) && tokens[i-1]?.key!=='to') t.pos='名词';
+    if (['主语','宾语','表语','介词短语'].includes(t.role) && (t.key==='that' || t.key==='this') &&
+        (!tokens[i+1] || ['介词','副词'].includes(tokens[i+1].pos) || verb(tokens[i+1]))) t.pos='代词';
     if (t.role==='表语' && has(t,'形容词')) t.pos='形容词';
     roles.add(t.role);
   });
@@ -203,6 +257,14 @@ function checkReadingSentence(sentence,index) {
   });
   if (!finite) invalid();
 }
+function checkReadingSentences(sentences,index) {
+  let firstError;
+  for (const sentence of sentences) {
+    try { checkReadingSentence(sentence,index); return true; }
+    catch (error) { firstError ||= error; }
+  }
+  if (firstError) throw firstError;
+}
 const grammarPhrases = [
   ['in order to','为了'],['as soon as','一……就'],['as well as','以及'],['according to','根据'],
   ['instead of','而不是'],['due to','由于'],['based on','基于'],['subject to','受制于'],
@@ -213,7 +275,13 @@ const grammarPhrases = [
   ['for instance','例如'],['in fact','事实上'],['in general','通常'],['on the other hand','另一方面'],
   ['as a result','结果'],['even though','尽管'],['so that','以便'],['such as','例如'],
   ['a lot of','许多'],['no longer','不再'],['used to','过去常常'],['take for granted','视为理所当然'],
-  ['in parallel','并行地']
+  ['in parallel','并行地'],
+  ['think of','想到；考虑'],['think about','思考；考虑'],['look for','寻找'],['look forward to','期待'],
+  ['figure out','弄明白；解决'],['come up with','想出；提出'],['take care of','照顾；处理'],
+  ['get rid of','摆脱；清除'],['end up','最终成为；结果'],['give up','放弃'],['turn out','结果是；证明是'],
+  ['point out','指出'],['bring up','提出；养育'],['run out of','用完'],['work on','致力于'],
+  ['pay attention to','注意'],['make sense','有道理；说得通'],['in charge of','负责'],
+  ['at the same time','同时'],['by the way','顺便说一下']
 ].map(([phrase,meaning])=>({phrase,meaning,parts:phrase.split(' ')}));
 function findPhrases(tokens) {
   const found=[];
@@ -244,11 +312,37 @@ function extractCore(tokens) {
   const complement=pick(['间接宾语','宾语','表语','宾补']);
   return {subject,predicate,complement};
 }
-function analyzeEnglish(sentence,index=new Map()) {
+function grammarChunks(analysis) {
+  if (!analysis?.tokens?.length) return [];
+  if (analysis.clause) {
+    const groups=[];
+    for (const t of analysis.tokens) {
+      const label=t.clause || '主句';
+      if (!groups.length || groups[groups.length-1].label!==label) groups.push({label,words:[t.text]});
+      else groups[groups.length-1].words.push(t.text);
+    }
+    return groups.length>=2 ? groups.map(g=>({label:g.label,text:g.words.join(' ')})) : [];
+  }
+  if (analysis.pattern && analysis.pattern!=='结构待确认') {
+    const idx=analysis.tokens.findIndex((t,i)=>i>=2 && ['介词短语','不定式'].includes(t.role));
+    if (idx>=2 && analysis.tokens.length-idx>=2) {
+      return [
+        {label:'主干',text:analysis.tokens.slice(0,idx).map(t=>t.text).join(' ')},
+        {label:analysis.tokens[idx].role,text:analysis.tokens.slice(idx).map(t=>t.text).join(' ')},
+      ];
+    }
+  }
+  return [];
+}
+function analyzeEnglish(sentence,index=new Map(),onnxTags=null) {
   const tokenize=text=>(text.match(/[a-z]+(?:[-’'][a-z]+)*|\d+/gi)||[]).map(word=>grammarWord(word,index));
   const parse=words=>simpleClause(words.map(t=>({...t})));
   const finalize=result=>({...result,core:result.pattern==='结构待确认'?null:extractCore(result.tokens),phrases:findPhrases(result.tokens)});
   const tokens=tokenize(sentence);
+  if (Array.isArray(onnxTags) && onnxTags.length) applyOnnxTags(tokens,onnxTags);
+  if (tokens.length===1 && (tokens[0].pos==='感叹词' || /^(hello|hi|hey|yes|no|yeah|nope|thanks|ok|okay|sure|sorry|please|wow|oh|well|bye|goodbye)$/.test(tokens[0].key))) {
+    return finalize({tokens:[{...tokens[0],pos:'感叹词',role:'独立语'}],pattern:'问候 / 感叹语'});
+  }
   const uncertain={tokens,pattern:'结构待确认'};
   if (/[;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return finalize(uncertain);
   if (tokens[0]?.key==='whether') return finalize(uncertain);
@@ -257,15 +351,16 @@ function analyzeEnglish(sentence,index=new Map()) {
   const coordinators=/^(and|but|so|yet)$/;
   const commas=(sentence.match(/,/g)||[]).length;
 
-  // Yes/No questions: restore fronted auxiliary after the subject NP, parse, then restore original order.
+  // Yes/No & Wh-questions: restore fronted auxiliary after the subject NP, parse, then restore original order.
   if (sentence.trim().endsWith('?') && !commas) {
-    const first=tokens[0];
-    const isAux=first && (first.pos==='情态动词' || ['be','have','do'].includes(first.lemma));
-    if (isAux && tokens.length>=3) {
+    const parseFrontedAux=slice=>{
+      const first=slice[0];
+      const isAux=first && (first.pos==='情态动词' || ['be','have','do'].includes(first.lemma));
+      if (!isAux || slice.length<3) return null;
       let subjEnd=1;
       let sawHead=false;
-      while (subjEnd<tokens.length) {
-        const t=tokens[subjEnd];
+      while (subjEnd<slice.length) {
+        const t=slice[subjEnd];
         const npPart=t.types.some(p=>['冠词','限定词','形容词','名词','代词','数词'].includes(p));
         const pureVerb=t.types.some(p=>['动词','情态动词'].includes(p)) && !t.types.includes('名词');
         if (pureVerb || !npPart) break;
@@ -273,17 +368,64 @@ function analyzeEnglish(sentence,index=new Map()) {
         if (t.types.includes('名词') || t.types.includes('代词')) sawHead=true;
         subjEnd++;
       }
-      if (subjEnd>1 && sawHead) {
-        const reordered=[...tokens.slice(1,subjEnd).map((t,i)=>({...t,orig:i+1})),{...first,orig:0},...tokens.slice(subjEnd).map((t,i)=>({...t,orig:subjEnd+i}))];
-        const parsed=simpleClause(reordered);
+      if (subjEnd<=1 || !sawHead) return null;
+      const reordered=[...slice.slice(1,subjEnd).map((t,i)=>({...t,orig:i+1})),{...first,orig:0},...slice.slice(subjEnd).map((t,i)=>({...t,orig:subjEnd+i}))];
+      for (let vIdx=subjEnd; vIdx<reordered.length-2; vIdx++) {
+        if (!objectVerb.test(reordered[vIdx].lemma)) continue;
+        const afterVerb=reordered.slice(vIdx+1);
+        const hasMarker=afterVerb.length>=3 && /^(that|whether)$/.test(afterVerb[0].key);
+        const subRaw=hasMarker?afterVerb.slice(1):afterVerb;
+        const sub=simpleClause(subRaw.map(t=>({...t})));
+        if (!sub.verb) continue;
+        const main=simpleClause(reordered.slice(0,vIdx+1).map(t=>({...t})));
+        if (!main.verb || main.tokens.at(-1)?.role!=='谓语') continue;
+        const restoredMain=new Array(vIdx+1);
+        for (const t of main.tokens) {const {orig,...rest}=t;restoredMain[orig]=rest;}
+        restoredMain[0].role='谓语';
+        if (restoredMain[0].pos!=='情态动词') restoredMain[0].pos='动词';
+        const link=hasMarker?{...afterVerb[0],pos:'连词',role:'引导词',clause:'宾语从句'}:null;
+        if (link) delete link.orig;
+        const subTokens=sub.tokens.map(({orig,...rest})=>({...rest,clause:'宾语从句'}));
+        return {
+          ...main,
+          pattern:'S + V + O',
+          tokens:[...restoredMain,...(link?[link]:[]),...subTokens],
+          clause:{
+            ...sub,
+            tokens:subTokens,
+            type:'宾语从句',
+            note:link?`${link.text} 引出的内容整体作 ${main.verb} 的宾语。`:`省略了引导词 that，从句整体作 ${main.verb} 的宾语。`,
+          },
+          first,
+        };
+      }
+      const parsed=simpleClause(reordered);
+      if (!parsed.verb) return null;
+      const restored=new Array(slice.length);
+      for (const t of parsed.tokens) {const {orig,...rest}=t;restored[orig]=rest;}
+      restored[0].role='谓语';
+      if (restored[0].pos!=='情态动词') restored[0].pos='动词';
+      return {...parsed,tokens:restored,first};
+    };
+    const wh=tokens[0];
+    if (wh && /^(why|what|where|when|how|who|whom|which)$/.test(wh.key) && tokens.length>=3) {
+      const advWh=/^(why|where|when|how)$/.test(wh.key);
+      const q=parseFrontedAux(tokens.slice(1));
+      if (q) {
+        const whToken={...wh,pos:advWh?'副词':'代词',role:advWh?'状语':'宾语'};
+        return finalize({...q,tokens:[whToken,...q.tokens],pattern:`特殊疑问句 · ${q.pattern}`,explanation:`特殊疑问句（${wh.text} 引导，助动词 ${q.first.text} 提前）：${q.explanation}`});
+      }
+      if (/^(who|what)$/.test(wh.key)) {
+        const cloned=tokens.map((t,i)=>i===0?{...t,pos:'代词',types:['代词']}:{...t});
+        const parsed=simpleClause(cloned);
         if (parsed.verb) {
-          const restored=new Array(tokens.length);
-          for (const t of parsed.tokens) {const {orig,...rest}=t;restored[orig]=rest;}
-          restored[0].role='谓语';
-          if (restored[0].pos!=='情态动词') restored[0].pos='动词';
-          return finalize({...parsed,tokens:restored,pattern:`疑问句 · ${parsed.pattern}`,explanation:`一般疑问句（助动词 ${first.text} 提前）：${parsed.explanation}`});
+          return finalize({...parsed,pattern:`特殊疑问句 · ${parsed.pattern}`,explanation:`特殊疑问句（${wh.text} 作主语）：${parsed.explanation}`});
         }
       }
+    }
+    const yn=parseFrontedAux(tokens);
+    if (yn) {
+      return finalize({...yn,pattern:`疑问句 · ${yn.pattern}`,explanation:`一般疑问句（助动词 ${yn.first.text} 提前）：${yn.explanation}`});
     }
     return finalize(uncertain);
   }

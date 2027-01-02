@@ -13,18 +13,16 @@
 ## 4.11.0 精读评测与权重下载体验升级
 
 - **精读规则评测与误判优化**：新增 `tests/grammar-eval.cjs` 评测集，共 80 例（既有 benchmark 8 组 30 例 + negative 50 例），覆盖嵌套定语从句、分词形容词 / 缩减关系从句、名 / 动歧义、remain 系动词、句首 whether 主语从句等易误判结构；存在失败用例时以退出码 1 退出，可直接用作门禁，并已接入回归测试。按评测结果对规则做窄门控小步调优（双词性词表、分词 / 缩减从句 guard、remain 系动词、whether 结构待确认）；精读仍为本地规则推测，不作为语法判分依据。
-- **权重下载体验升级**：`scripts/provision-transformers.mjs` 支持断点续传（保留 `.part` 临时文件，curl `-C -` 续传，fetch 以 `Range` 请求按 206 续传 / 200 重下，校验 sha256 后落盘），以 5% 步进与已下载 MB 展示细粒度进度，并新增离线 `--verify`（不联网，仅按 `vendor/MANIFEST.json` 全量校验已装文件 sha256）。设置页 fp32 提示补充 `--dtypes=fp32` 与 `--verify` 用法。隐私口径不变：仍不接入任何自建服务端，不自动联网下载模型。
+- **权重下载体验升级**：（历史记录）曾为 `vendor/` 提供断点续传下载器；现已移除重复的 Transformers.js / `vendor/` 栈，统一由本机 CTranslate2 INT8 量化模型（`native-host/models/`）提供离线翻译，可使用 `scripts/provision-quantized-host.py` 下载与校验。
 
 ## 4.10.0 翻译引擎兜底与 WASM 冷启动优化
 
-- **翻译引擎兜底与自动切换**：Google 翻译瞬时失败时自动降级到本地引擎（弹窗与独立窗口链：native → transformers → ct2；网页划词链：web → native → ct2）。每次请求仅单次降级，本地引擎失败后绝不回落在在线引擎；降级仅在本次生效，不改写用户保存的引擎偏好，journal 记录实际使用的引擎。隐私承诺不变：不接入任何自建服务端，不上传、不收集任何用户数据。
-- **WASM 冷启动优化**：选中 Transformers 引擎后，空闲约 1.5 秒预热加载本地模型（runtime 与本地 ONNX，纯本地零网络）。取消翻译不再销毁 worker，消除再次翻译的二次冷启动；首次翻译确认语义保留，确认后即点即译，状态栏显示“模型已就绪”，冷启动明显缩短。
+- **翻译引擎兜底与自动切换**：默认使用本机 **CTranslate2 INT8 量化离线中英**（免下载、免 API）；可选切换到 **Google 网页翻译（在线）**。当 Google 翻译瞬时失败且语种受支持时自动降级到 `ct2`（`web → ct2`）。每次请求仅单次降级，本地引擎失败后绝不回落在在线引擎；降级仅在本次生效，不改写用户保存的引擎偏好，journal 记录实际使用的引擎。隐私承诺不变：不接入任何自建服务端，不上传、不收集任何用户数据。
 
 ## 4.9.1 离线引擎与阅读体验收尾
 
 本版为 4.9.0 已落地能力的版本收尾，不新增功能，沿用既有设置、词库与备份格式。
 
-- **Transformers.js 离线引擎**：默认以 WASM（q8）推理，WebGPU（fp32）为手动可选项（需额外 `--dtypes=fp32` 权重）。已显式禁用远端模型下载，不会自动联网获取模型；运行库与模型仍按既有方式补齐到 `vendor/`，不接入任何自建服务端。
 - **Chrome 侧边栏**：通过 `sidePanel` 常驻右侧进行查词、翻译与精读，可随时开合，不改变原有弹窗与独立窗口的使用方式。
 - **语法核心与词组搭配**：句子精读补充主语、谓语、宾语等主干提取与常见固定搭配识别，并扩展问句倒装与状语/并列结构解析及内置词库；分析仍为本地规则推测，不作为语法判分依据。
 - **视口懒加载整页翻译**：以 `IntersectionObserver` 按视口翻译当前视野及前后段落，滚动或窗口变化时继续，覆盖上限提升至 400 段 / 180000 字符，并保留 `<code>`/`<kbd>`/`<samp>` 占位保护。
@@ -47,10 +45,11 @@
 
 ### 本地离线引擎与语音增强
 
-- **CTranslate2 离线中英 CPU**：通过 `native-host/register.cmd` 输入当前扩展 ID 完成本机注册后启用（生成的 `native-host/host.json` 含本机路径与扩展 ID，已从 Git 忽略）。仅支持英语与简体中文互译，兼容弹窗、侧边栏、独立窗口、网页划词与整页双语阅读。设置页提供「检测本机离线服务」一键自检宿主连接、模型与依赖状态。
+- **CTranslate2 离线中英 INT8（默认免下载）**：已移除需逐机联网下载模型的 Chrome 内置 `Translator` 引擎，改为直接加载本机 **INT8 量化专用模型**，无需联网下载、无需大模型或云端 API。支持在「设置 → 常规设置 → **本地模型目录**」指定任意本机磁盘目录（留空使用默认目录；亦可写入 `native-host/config.json` 或环境变量 `SUISHOUYI_MODELS_DIR`），仅支持本机磁盘路径。默认使用 `Opus-MT INT8`（`models/en_zh`、`models/zh_en`，快且轻量），可选切换 `NLLB-200-600M INT8`（`models/nllb-600m/model` + `sentencepiece.model`，FLORES-200 编码，长难句/术语更强；遇到 `<unk>` 分段自动回退 `Opus-MT`）。`manifest.json` 已固定扩展 ID，运行 `native-host/register.cmd --auto` 可免输入一键注册。
+- **便携分发打包**：运行 `native-host/python/python.exe scripts/package-portable.py` 可生成 `dist/suishouyi-portable/`，将轻量 `extension/` 与大体积 `runtime/` 分离（Chrome 加载秒开），并附带 `一键注册本机服务.cmd` 与 `使用说明.txt`；拷贝到其他 Windows 电脑后双击一键注册即可直接使用（支持 `--no-nllb`、`--no-voicestudio`、`--models-dir <路径>`）。
 - **KittenTTS 离线英文朗读**：与离线中英共用本机注册，提供 8 个美式音色，并支持在播放当前分段时异步预合成下一分段以减少句间停顿。中文、严格英美口音对照及合成失败时自动回退至系统本地语音。
+- **VoiceStudio 本地克隆音色**：通过 `scripts/bundle-voicestudio.py` 将 CPython 3.11 运行时、`omnivoice` 推理依赖、OmniVoice + Higgs Tokenizer 权重及你的克隆音色打包进 `native-host/voicestudio/`（已从 Git 忽略），**完全内置、无需启动外部后端或端口**。在「设置 → 语音朗读」切换为「VoiceStudio 本地克隆音色（中英）」并点击「刷新克隆音色列表」选择音色即可；支持中英文、内存缓存与下一句预合成，失败时自动回退至系统本地语音。
 - **本机增强查词**：在「设置 → 离线词典」勾选启用后，词库精确未命中时通过本机辅助进程尝试词形还原、拼写纠错、粘连词切分与相似词匹配，仅展示本地词库中实际存在的建议。
-- **Transformers.js 本地 AI**：仅用于弹窗与独立窗口（网页划词与整页翻译仍使用 Chrome 本地翻译），定位为多语言与未安装本机宿主时的可选引擎——中英互译日常仍建议用「离线中英 CPU」（质量更好且覆盖划词/整页）。默认以 WASM（q8）推理（冷启动约 2 秒），WebGPU（fp32）为手动可选项（需额外 `--dtypes=fp32` 权重，单方向约 425 MB）。已显式禁用远端模型下载，不会自动联网获取模型；在扩展目录运行 `node scripts/provision-transformers.mjs` 即可把 `@huggingface/transformers@3.8.1` 运行库与 `Xenova/opus-mt-en-zh`、`Xenova/opus-mt-zh-en` 的 q8 模型补齐到 `vendor/`（约 240 MB，生成物已从 Git 忽略，校验清单见 `vendor/MANIFEST.json`）。
 - **Chrome 侧边栏**：弹窗标题栏新增侧边栏按钮（`sidePanel` API），可在阅读文档时常驻右侧进行查词、翻译与精读。
 
 ## 4.7.0 每日学习首页与综合报告
@@ -201,7 +200,7 @@
 
 ## 验证
 
-在扩展目录使用 Node.js 24 运行 `node --test tests/regression.cjs` 和 `node tests/layout.cjs`。后者默认使用 Windows Chrome，可用 CHROME_BIN 指定浏览器路径；使用临时配置和模拟扩展 API，不加载日常浏览器配置。如已配置本地 `native-host` 运行时与模型，可额外运行 `node tests/ct2.cjs`、`node tests/kitten.cjs` 和 `native-host/python/python.exe tests/offline-tools.py` 验证离线翻译、语音合成与增强查词；运行 `node tests/benchmark.cjs`（支持 `--json`）可输出离线翻译 chrF / 术语命中 / 延迟与句子理解解析率 / 准确率基线。
+在扩展目录使用 Node.js 24 运行 `node --test tests/regression.cjs` 和 `node tests/layout.cjs`。后者默认使用 Windows Chrome，可用 CHROME_BIN 指定浏览器路径；使用临时配置和模拟扩展 API，不加载日常浏览器配置。如已配置本地 `native-host` 运行时与模型，可额外运行 `node tests/ct2.cjs`、`node tests/kitten.cjs` 和 `native-host/python/python.exe tests/offline-tools.py` 验证离线翻译、语音合成与增强查词；运行 `node tests/benchmark.cjs`（支持 `--json`、`--model=<opus-mt|nllb-600m>`、`--compare`）可输出离线翻译 chrF / 术语命中 / 延迟对比与句子理解解析率 / 准确率基线。
 
 发布前在真实扩展中验证首次授权、划词及取消、本地模型下载与复用、语音播放、Markdown 目录重授权与去重。布局测试不能替代这些步骤。
 

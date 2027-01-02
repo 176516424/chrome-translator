@@ -3,21 +3,36 @@
   "name": "随手译",
   "version": "4.13.0",
   "commands": {
-    "translate-selection": { "suggested_key": { "default": "Alt+T" }, "description": "翻译网页选中文字" }
+    "translate-selection": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "翻译网页选中文字"
+    }
   },
-  "background": { "service_worker": "journal-worker.js" },
+  "background": {
+    "service_worker": "journal-worker.js"
+  },
   "options_page": "settings.html",
   "optional_host_permissions": [
-    "https://*/*", "http://*/*"
+    "https://*/*",
+    "http://*/*"
   ],
   "permissions": [
-    "storage", "activeTab", "scripting", "contextMenus", "alarms", "unlimitedStorage", "nativeMessaging", "sidePanel"
+    "storage",
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "alarms",
+    "unlimitedStorage",
+    "nativeMessaging",
+    "sidePanel"
   ],
   "side_panel": {
     "default_path": "popup.html?sidepanel"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "icons": {
     "16": "icon16.png",
@@ -26,9 +41,10 @@
     "128": "icon128.png"
   },
   "minimum_chrome_version": "138",
-  "description": "网页双语阅读、离线查词与单词复习。支持 Google 网页翻译和 Chrome 本地翻译。",
+  "description": "网页双语阅读、离线查词与单词复习。内置 INT8 量化离线中英翻译，可选 Google 网页翻译。",
   "action": {
     "default_title": "随手译",
     "default_popup": "popup.html"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6ZysS0IqOhL5DbQPnty0qU4h80YGj1TfHkuk0lckaEZOF8T5tNndydJuVga41gIYPpJ6nxydFSRA4lHCVz8hz8EEdSczbSzRW1EBFUsSezcxbnb0PCDE/EGjorlS8P0Rw6J7Pi/oODx/muEZY2d7Y1HIjNHxlIPWes6yny80IumEnoU5o77UgSu4H50HHIqpQwm0XTTcOBREq4/OL+Qvou1ouSJzpdGJ/3snRA5wnuRsgUCFbpe2x4vX6zSlwG/59EOVfPt6xWpbJBSdN7poiiEl17LtZV6EB81l5xg4QaPRXZtYoq5G8CGGbpcUO7Kgf7x7pUWx/hljdB2cXZXvXwIDAQAB"
 }

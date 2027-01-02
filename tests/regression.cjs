@@ -23,14 +23,17 @@ test('extension pages reference existing assets and IDs',() => {
     for (const [,id] of scripts.join('\n').matchAll(/\$\('([\w-]+)'\)/g)) assert(html.includes(`id="${id}"`),id);
   }
 });
-test('model survives a completed request cancellation, including a cache hit',async () => {
-  const ctx = environment(['native-engine.js']);
-  const controller = new AbortController();
-  const api = {availability:async()=> 'available',create:async opts=>opts};
-  const model = await ctx.loadModel(api,{},'test',{signal:controller.signal,status(){}});
-  controller.abort();
-  assert(!model.signal.aborted);
-  assert.equal(await ctx.loadModel(api,{},'test',{signal:new AbortController().signal}),model);
+test('shared/text helpers and fixed manifest extension key', () => {
+  const ctx = environment(['shared/text.js']);
+  assert.equal(vm.runInContext("targetFor('zh', 'auto')", ctx), 'en');
+  assert.equal(vm.runInContext("targetFor('en', 'auto')", ctx), 'zh');
+  assert.equal(vm.runInContext("targetFor('ja', 'en')", ctx), 'en');
+  const manifest = JSON.parse(read('manifest.json'));
+  assert(typeof manifest.key === 'string' && manifest.key.length > 200);
+  const der = Buffer.from(manifest.key, 'base64');
+  const digest = require('node:crypto').createHash('sha256').update(der).digest().subarray(0, 16);
+  const id = [...digest].flatMap(b => [b >> 4, b & 0xf]).map(n => String.fromCharCode(97 + n)).join('');
+  assert.match(id, /^[a-p]{32}$/);
 });
 const sample = {text:'Certificate',result:'证书',from:'en',to:'zh',tags:'工作',note:'备注'};
 test('grammar quiz: distinct IDs, four choices, review and cumulative accuracy',()=>{
@@ -128,7 +131,7 @@ test('grammar quiz: persisted separately and unavailable to web content',async()
   assert.deepEqual([...store.keys()],['grammarQuiz']);
 });
 test('grammar: only accept English sentences in reading mode',()=>{
-  const {readingSentences,checkReadingSentence}=environment(['dictionary/database.js','shared/grammar.js']);
+  const {readingSentences,checkReadingSentence,checkReadingSentences}=environment(['dictionary/database.js','shared/grammar.js']);
   function validate(text) {
     const sentences=readingSentences(text);
     for (const sentence of sentences) checkReadingSentence(sentence,new Map());
@@ -136,9 +139,11 @@ test('grammar: only accept English sentences in reading mode',()=>{
   }
   for (const text of ['你好','I like 苹果。','hello','hello world','good morning','a new certificate',
     'in the morning','to read books','running fast','Bonjour le monde.','Hola mundo!',
-    '1234','https://example.com','I work. Hello.', 'I work. 你好。','x'.repeat(2001)]) {
+    '1234','https://example.com', 'I work. 你好。','x'.repeat(2001)]) {
     assert.throws(()=>validate(text),/英文句子/,text);
   }
+  assert.equal(checkReadingSentences(readingSentences('Hello. Do you believe I have a lot of money?'),new Map()),true);
+  assert.throws(()=>checkReadingSentences(readingSentences('Hello. Good morning.'),new Map()),/英文句子/);
   for (const text of ['I work','She runs.',"I'm ready.",'Are you ready?', 'Please open the door.',
     'The system sends a new certificate.', 'The certificate has been renewed.', 'I have 2 cats.']) {
     assert.equal(validate(text),1,text);
@@ -223,6 +228,67 @@ test('grammar: adverbial, compound, zero-that, questions, core and phrases',()=>
   const ph=analyzeEnglish('The service depends on a valid certificate in order to verify requests.');
   assert.deepEqual([...ph.phrases.map(p=>p.phrase)],['depend on','in order to']);
 });
+test('grammar: Wh-questions, contractions, ONNX POS hints, phrases and bilingual chunks',()=>{
+  const {analyzeEnglish,grammarChunks}=environment(['dictionary/database.js','shared/grammar.js']);
+  const onnxWhy=[
+    {text:'Why',tag:'ADV'},{text:"didn't",tag:'AUX'},{text:'I',tag:'PRON'},
+    {text:'think',tag:'VERB'},{text:'of',tag:'ADP'},{text:'that',tag:'PRON'},{text:'?',tag:'PUNCT'},
+  ];
+  for (const tags of [null, onnxWhy]) {
+    const res=analyzeEnglish("Why didn't I think of that?", new Map(), tags);
+    assert.match(res.pattern,/^特殊疑问句/);
+    assert.equal(res.tense,'一般过去时');
+    assert.match(res.explanation,/否定/);
+    assert.equal(res.tokens[0].pos,'副词');
+    assert.equal(res.tokens[0].role,'状语');
+    assert.equal(res.tokens[1].pos,'动词');
+    assert.equal(res.tokens[1].role,'谓语');
+    assert.equal(res.tokens[2].pos,'代词');
+    assert.equal(res.tokens[2].role,'主语');
+    assert.equal(res.tokens[3].pos,'动词');
+    assert.equal(res.tokens[3].role,'谓语');
+    assert.equal(res.tokens[4].pos,'介词');
+    assert.equal(res.tokens[4].role,'介词短语');
+    assert.equal(res.tokens[5].pos,'代词');
+    assert.equal(res.tokens[5].role,'介词短语');
+    assert(res.phrases.some(p=>p.phrase==='think of'));
+  }
+  const c1=analyzeEnglish("She didn't save the file.");
+  assert.equal(c1.tense,'一般过去时');
+  assert.match(c1.explanation,/否定/);
+  const c2=analyzeEnglish("We can't open the page.");
+  assert.match(c2.tense,/情态动词/);
+  assert.match(c2.explanation,/否定/);
+  const c3=analyzeEnglish("The server isn't ready.");
+  assert.equal(c3.voice,'系表结构');
+  assert.match(c3.explanation,/否定/);
+  const onnxDisambig=[
+    {text:'The',tag:'DET'},{text:'hypervisor',tag:'NOUN'},{text:'throttled',tag:'VERB'},
+    {text:'the',tag:'DET'},{text:'workload',tag:'NOUN'},{text:'.',tag:'PUNCT'},
+  ];
+  const d=analyzeEnglish('The hypervisor throttled the workload.', new Map(), onnxDisambig);
+  assert.equal(d.pattern,'S + V + O');
+  assert(d.tokens.every(t=>t.pos!=='待确认' && t.role!=='待确认'));
+  const complex=analyzeEnglish('Although the server crashed during deployment, the team recovered the database quickly.');
+  const chunks=grammarChunks(complex);
+  assert.equal(chunks.length,2);
+  assert.equal(chunks[0].label,'状语从句');
+  assert.equal(chunks[1].label,'主句');
+  const hello=analyzeEnglish('Hello.', new Map(), [{text:'Hello',tag:'INTJ'},{text:'.',tag:'PUNCT'}]);
+  assert.equal(hello.pattern,'问候 / 感叹语');
+  assert.equal(hello.tokens[0].pos,'感叹词');
+  assert.equal(hello.tokens[0].role,'独立语');
+  const qObj=analyzeEnglish('Do you believe I have a lot of money?');
+  assert.match(qObj.pattern,/^疑问句/);
+  assert.equal(qObj.clause?.type,'宾语从句');
+  assert(qObj.phrases.some(p=>p.phrase==='a lot of'));
+  const qChunks=grammarChunks(qObj);
+  assert.equal(qChunks.length,2);
+  assert.equal(qChunks[0].label,'主句');
+  assert.equal(qChunks[0].text,'Do you believe');
+  assert.equal(qChunks[1].label,'宾语从句');
+  assert.equal(qChunks[1].text,'I have a lot of money');
+});
 test('grammar eval: fixture corpus passes',()=>{
   const {grammarEvalCases,evaluateGrammarEval}=require('./grammar-eval.cjs');
   const {analyzeEnglish}=environment(['dictionary/database.js','shared/grammar.js']);
@@ -239,7 +305,7 @@ test('grammar: classify without a dictionary, preserve multiple dictionary label
   assert.deepEqual([...ctx.dictionaryPOS('noun, verb /test/ noun')],['名词','动词']);
 });
 test('reading: paragraph boundaries, long sentences and request limits',()=>{
-  const {readingSegments}=environment(['native-engine.js']);
+  const {readingSegments}=environment(['shared/text.js']);
   const text='长句🙂'.repeat(700);
   const parts=readingSegments('first\r\n\n'+text);
   assert.equal(parts.shift(),'first');
@@ -286,9 +352,37 @@ test('dictionary: marked examples support inline or following translations',()=>
   const {exampleParts}=environment(['dictionary/render.js']);
   assert.equal(exampleParts('◆ Take off. 起飞。').en,'Take off.');
   assert.equal(exampleParts('◆ Take off. 起飞。').zh,'起飞。');
+  assert.deepEqual({...exampleParts('♦ The club holds a dinner.','俱乐部举办晚宴。')},{en:'The club holds a dinner.',zh:'俱乐部举办晚宴。',paired:true});
   assert.equal(exampleParts('► Come here.','过来。').paired,true);
   assert.equal(exampleParts('◇ Try again.','verb').zh,'');
   assert.equal(exampleParts('n. definition'),undefined);
+});
+test('dictionary: mdxText collapses HTML source newlines, keeps inline word spacing and merges orphan markers',()=>{
+  const {mdxText}=environment(['dictionary/mdx.js']);
+  const html=`<div><span>I'd like to take you out</span>
+to <b>dinner</b><span>tonight</span>.</div>
+<div>(
+BrE) school dinners</div>
+<div>☞</div><div><span>collocations</span><span>at</span> restaurant</div>
+<div>2</div><div>★</div><div>[countable
+] a large formal social gathering</div>
+<div>♦</div><div>The club's annual dinner will be held on 3 June.</div>
+<div>俱乐部一年一度的宴会将于 6 月 3 日举行。</div>`;
+  const text=mdxText(html);
+  assert(text.includes('to dinner tonight.'),text);
+  assert(text.includes('(BrE) school dinners'),text);
+  assert(text.includes('☞ collocations at restaurant'),text);
+  assert(text.includes('2 ★ [countable] a large formal social gathering'),text);
+  assert(text.includes("♦ The club's annual dinner will be held on 3 June."),text);
+  assert(!text.includes('dinnertonight'),text);
+  assert(!text.includes('collocationsat'),text);
+  const oald=`<sn-g><span>1 ★ of high quality 好的 ♦ a good book 一本好书 ♦ This is as good a<cl>place</cl> as <cl>any</cl>to spend the night.</span></sn-g><span>2 ★ pleasant; that you enjoy ♦ Did you have a good <cl>time</cl>in London? ♦ It's a good thing (= it's lucky)you came early.</span>`;
+  const oaldLines=mdxText(oald).split('\n');
+  assert(oaldLines.some(l=>l.startsWith('1 ★ of high quality')),oaldLines.join('\n'));
+  assert(oaldLines.some(l=>l.includes('a place as any to spend the night.')),oaldLines.join('\n'));
+  assert(oaldLines.some(l=>l.startsWith('2 ★ pleasant')),oaldLines.join('\n'));
+  assert(oaldLines.some(l=>l.includes('good time in London?')),oaldLines.join('\n'));
+  assert(oaldLines.some(l=>l.includes("(= it's lucky) you came early.")),oaldLines.join('\n'));
 });
 test('dictionary: distinguish short queries from sentences',()=>{
   const {wordLike}=environment(['dictionary/database.js']);
@@ -559,7 +653,7 @@ test('book: add, edit, backup, conflict protection and deletion',async()=>{
 });
 test('online translation respects permission denial and language detection',async () => {
   let allowed = false, calls = 0;
-  const ctx = environment(['native-engine.js','google-engine.js'],{
+  const ctx = environment(['shared/text.js','google-engine.js'],{
     chrome:{permissions:{request:async()=>allowed}},fetch:async url => {
       calls++;
       const target = new URL(url).searchParams.get('tl');
@@ -602,14 +696,18 @@ test('selection domain policy and cross-context cancellation',async () => {
   };
   const ctx = environment(['speech.js','shared/preferences.js','selection-worker.js'],{chrome,translateWeb:async(t,s,d,ui)=>{ui.signal.throwIfAborted();throw Error('not cancelled');}});
   assert.equal(await ctx.selectionConfig('https://a.skip.test'),null);
-  assert.equal((await ctx.selectionConfig('https://a.local.test')).engine,'native');
+  assert.equal((await ctx.selectionConfig('https://a.local.test')).engine,'ct2');
+  assert.equal((await ctx.selectionConfig('https://notlocal.test')).engine,'ct2');
+  chrome.storage.local.get=async d=>({...d,engine:'web',exclusions:'skip.test',localSites:'local.test'});
+  assert.equal(await ctx.selectionConfig('https://a.skip.test'),null);
+  assert.equal((await ctx.selectionConfig('https://a.local.test')).engine,'ct2');
   assert.equal((await ctx.selectionConfig('https://notlocal.test')).engine,'web');
   const sender={id:'test',tab:{id:4},documentId:'page',frameId:0,url:'https://example.org'};
   const words=()=>new Promise(resolve=>listener({type:'selection-words'},sender,resolve));
   const page=()=>new Promise(resolve=>listener({type:'selection-web',page:true,text:'example',source:'auto',target:'auto',requestId:42},sender,resolve));
   assert.match((await page()).error,/设置已更改/);
   assert.equal((await words()).length,0);
-  chrome.storage.local.get=async d=>({...d,markVocabulary:true,doubleLookup:true,instant:true});
+  chrome.storage.local.get=async d=>({...d,engine:'web',markVocabulary:true,doubleLookup:true,instant:true});
   assert.equal((await words()).length,0);
   chrome.permissions.getAll=async()=>({origins:['https://example.org/*']});
   ctx.bookStore=async()=>[sample];
@@ -631,9 +729,20 @@ test('speech keeps normal words together and uses local voices only',()=>{
   assert(spoken.voice.localService);
   assert.equal(spoken.volume,.9);
 });
-test('writing: unavailable API does not contact external services',async()=>{
-  const ctx=environment(['writing.js']);
-  await assert.rejects(ctx.writeEnglish('hello','proof',null,{}),/未开放 Proofreader/);
+test('writing: unavailable API falls back to offline proofread without external calls',async()=>{
+  const ctx=environment(['writing.js'],{
+    proofreadSpellingLocal: async () => [],
+  });
+  const res=await ctx.writeEnglish('he go to a apple.  i have the the book .','proof',null,{signal:new AbortController().signal,status(){}});
+  assert.equal(res.offline,true);
+  assert.equal(res.result,'He goes to an apple. I have the book.');
+  assert.equal(ctx.applyChanges('he go to a apple.  i have the the book .',res.changes),res.result);
+  const spellCtx=environment(['writing.js'],{
+    proofreadSpellingLocal: async () => [{ startIndex:4, endIndex:14, correction:'certificate' }],
+  });
+  const spellRes=await spellCtx.writeEnglish('The certifcate expired.','proof',null,{signal:new AbortController().signal,status(){}});
+  assert.equal(spellRes.offline,true);
+  assert.equal(spellRes.result,'The certificate expired.');
   await assert.rejects(ctx.writeEnglish('hello','rewrite','shorter',{}),/未开放 Rewriter/);
 });
 test('writing: validate edits, model cleanup, download consent and style',async()=>{
@@ -651,6 +760,31 @@ test('writing: validate edits, model cleanup, download consent and style',async(
   assert.equal((await ctx.writeEnglish('hello','rewrite','shorter',ui)).result,'shorter');
   assert.equal(destroyed,2);
   assert.equal(confirmed,2);
+});
+test('writing: local Q4 model takes priority for proofread and rewrite',async()=>{
+  const calls=[];
+  const ctx=environment(['writing.js'],{
+    writeEnglishLocal: async (text, mode, style) => {
+      calls.push({ text, mode, style });
+      if (mode === 'proof') {
+        return { ok:true, model:'qwen2.5-1.5b-instruct-q4_k_m', result:'He went to school yesterday.', corrections:[{ startIndex:3, endIndex:5, correction:'went' }] };
+      }
+      return { ok:true, model:'qwen2.5-1.5b-instruct-q4_k_m', result:'Could you please send me the file as soon as possible?', corrections:[] };
+    },
+  });
+  const ui={signal:new AbortController().signal,status(){}};
+  const p=await ctx.writeEnglish('He go to school yesterday.','proof','proof',ui);
+  assert.equal(p.localModel,'qwen2.5-1.5b-instruct-q4_k_m');
+  assert.equal(p.result,'He went to school yesterday.');
+  assert.equal(p.changes.length,1);
+  const r=await ctx.writeEnglish('Send me the file ASAP.','rewrite','more-formal',ui);
+  assert.equal(r.pair,'润色建议（本机 Q4）');
+  assert.match(r.result,/please send/i);
+  const hk=await ctx.writeEnglish('Please check the color and organize the program.','rewrite','hk-english',ui);
+  assert.equal(hk.pair,'润色建议（本机 Q4）');
+  assert.equal(calls[2].style,'hk-english');
+  assert(read('popup.html').includes('value="hk-english"'));
+  assert.equal(calls.length,3);
 });
 test('phonetics: IPA catalog, phonics rules and confusable words all resolve cleanly',()=>{
   const ctx = environment(['shared/phonetics.js']);
@@ -722,183 +856,6 @@ test('speech: strict UK/US accent comparison, custom rate and shadowing pause ca
   assert.equal(note,'');
 });
 
-test('transformers engine: selection, worker progress, cancellation and missing runtime error', async () => {
-  class FakeWorker {
-    constructor(url, opts) {
-      this.url = url;
-      this.opts = opts;
-      this.terminated = false;
-      this.listeners = { message: [], error: [] };
-      FakeWorker.instances.push(this);
-    }
-    addEventListener(type, fn) { this.listeners[type]?.push(fn); }
-    removeEventListener(type, fn) {
-      this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn);
-    }
-    postMessage(data) {
-      FakeWorker.lastMessage = data;
-      const emit = payload => this.listeners.message.forEach(fn => fn({ data: { id: data.id, ...payload } }));
-      if (data.text === 'fail') {
-        queueMicrotask(() => emit({ status: 'error', message: '未找到本地 Transformers.js 运行库' }));
-        return;
-      }
-      if (data.text === 'hang') return;
-      queueMicrotask(() => {
-        emit({ status: 'progress', progress: 50 });
-        emit({ status: 'update', output: '你好' });
-        emit({ status: 'complete', output: '你好' });
-      });
-    }
-    terminate() { this.terminated = true; }
-  }
-  FakeWorker.instances = [];
-
-  const ctx = environment(['native-engine.js', 'google-engine.js', 'transformers-engine.js', 'engine.js'], {
-    Worker: FakeWorker,
-    setTimeout: () => 0, // C2 idle warm-up timer is exercised in the dedicated C2 test below.
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { documentElement: { dataset: {} } },
-    chrome: { runtime: { getURL: p => `chrome-extension://test/${p}` } }
-  });
-
-  assert.equal(ctx.selectedEngine('web'), 'web');
-  assert.equal(ctx.selectedEngine('native'), 'native');
-  assert.equal(ctx.selectedEngine('transformers'), 'transformers');
-  assert.equal(ctx.selectedEngine('unknown'), 'web');
-
-  const statuses = [];
-  const chunks = [];
-  let rendered = '';
-  let confirmed = 0;
-  const res = await ctx.translateText('Hello', 'en', 'zh', {
-    signal: new AbortController().signal,
-    status: s => statuses.push(s),
-    append: c => chunks.push(c),
-    render: t => { rendered = t; },
-    confirm: (_label, fn) => { confirmed++; return fn(); }
-  }, 'transformers');
-
-  assert.equal(confirmed, 1);
-  assert.equal(FakeWorker.lastMessage.modelPreset, 'opus-mt');
-  assert.equal(FakeWorker.lastMessage.device, 'auto');
-  assert.equal(FakeWorker.lastMessage.src_lang, 'eng_Latn');
-  assert.equal(FakeWorker.lastMessage.tgt_lang, 'zho_Hans');
-  assert.equal(res.result, '你好');
-  assert.equal(rendered, '你好');
-  assert.deepEqual(chunks, ['你好']);
-  assert(statuses.some(s => s.includes('50%')));
-
-  // Second call reuses ready state without confirm prompt
-  await ctx.translateText('Hello', 'en', 'zh', {
-    signal: new AbortController().signal,
-    status() {}, append() {}, render() {},
-    confirm: () => { throw new Error('should not confirm again'); }
-  }, 'transformers');
-
-  // Cancellation rejects without terminating the worker (C2: keep runtime + pipeline cache)
-  const ac = new AbortController();
-  const pending = ctx.translateText('hang', 'en', 'zh', {
-    signal: ac.signal,
-    status() {}, append() {}, render() {}
-  }, 'transformers');
-  ac.abort();
-  await assert.rejects(pending);
-  assert.equal(FakeWorker.instances.at(-1).terminated, false);
-
-  // Missing runtime error propagates cleanly
-  await assert.rejects(
-    ctx.translateText('fail', 'en', 'zh', {
-      signal: new AbortController().signal,
-      status() {}, append() {}, render() {}
-    }, 'transformers'),
-    /Transformers\.js/
-  );
-});
-
-test('transformers C2: idle warmup preloads one worker and first translation stays instant', async () => {
-  const timers = [];
-  class FakeWorker {
-    constructor(url, opts) {
-      this.url = url;
-      this.opts = opts;
-      this.messages = [];
-      this.listeners = { message: [], error: [] };
-      FakeWorker.instances.push(this);
-    }
-    addEventListener(type, fn) { this.listeners[type]?.push(fn); }
-    removeEventListener(type, fn) {
-      this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn);
-    }
-    postMessage(data) {
-      this.messages.push(data);
-      FakeWorker.lastMessage = data;
-      const emit = payload => this.listeners.message.forEach(fn => fn({ data: { id: data.id, ...payload } }));
-      if (data.action === 'warmup') {
-        queueMicrotask(() => {
-          emit({ status: 'initiate', file: 'onnx/opus-mt-en-zh_quantized.onnx' });
-          emit({ status: 'ready', backend: 'wasm' });
-        });
-        return;
-      }
-      queueMicrotask(() => {
-        emit({ status: 'progress', progress: 50 });
-        emit({ status: 'update', output: '你好' });
-        emit({ status: 'complete', output: '你好' });
-      });
-    }
-    terminate() { this.terminated = true; }
-  }
-  FakeWorker.instances = [];
-
-  const elements = { output: {}, status: { textContent: '' } };
-  const prefs = { engine: 'transformers', transformersModel: 'opus-mt', transformersDevice: 'auto' };
-  const ctx = environment(['native-engine.js', 'google-engine.js', 'transformers-engine.js', 'engine.js'], {
-    Worker: FakeWorker,
-    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { documentElement: { dataset: {} }, getElementById: id => elements[id] || null },
-    chrome: {
-      runtime: { getURL: p => `chrome-extension://test/${p}` },
-      storage: { local: { get: async defaults => ({ ...defaults, ...prefs }) } }
-    }
-  });
-
-  assert.equal(timers.length, 1);
-  assert.equal(timers[0].ms, 1500);
-  timers[0].fn();
-  await new Promise(r => setImmediate(r));
-
-  assert.equal(FakeWorker.instances.length, 1);
-  assert.deepEqual(
-    { action: FakeWorker.instances[0].messages[0].action, modelPreset: FakeWorker.instances[0].messages[0].modelPreset, device: FakeWorker.instances[0].messages[0].device },
-    { action: 'warmup', modelPreset: 'opus-mt', device: 'auto' }
-  );
-  assert.equal(elements.status.textContent, 'Transformers.js (WASM) 模型已就绪');
-
-  // Warm-up must not run for other engines or outside the popup (#output absent).
-  const noOutput = { ...elements, output: null };
-  ctx.document.getElementById = id => (noOutput[id] || null);
-  ctx.triggerTransformersWarmup();
-  await new Promise(r => setImmediate(r));
-  assert.equal(FakeWorker.instances.length, 1);
-
-  let confirmed = 0;
-  const statuses = [];
-  const res = await ctx.translateText('Hello', 'en', 'zh', {
-    signal: new AbortController().signal,
-    status: s => statuses.push(s),
-    append() {}, render() {},
-    confirm: (_label, fn) => { confirmed++; return fn(); }
-  }, 'transformers');
-
-  assert.equal(confirmed, 1);
-  assert.equal(FakeWorker.instances.length, 1);
-  assert.equal(FakeWorker.instances[0].messages.at(-1).text, 'Hello');
-  assert.equal(res.result, '你好');
-  assert(statuses.some(s => s.includes('50%')));
-  assert(elements.status.textContent.includes('模型已就绪'));
-});
-
 test('speech: KittenTTS prefetches next chunk while current plays', async () => {
   const calls = [];
   const players = [];
@@ -946,7 +903,7 @@ test('manifest: side_panel default_path points to existing page', () => {
 
 // C1: one-way online → local engine fallback
 function c1Context(options = {}) {
-  return environment(['native-engine.js','google-engine.js','transformers-engine.js','ct2-engine.js','engine.js'], {
+  return environment(['shared/text.js','google-engine.js','ct2-engine.js','engine.js'], {
     matchMedia: () => ({ matches:false, addEventListener(){} }),
     document: { documentElement: { dataset:{} } },
     chrome: {
@@ -959,7 +916,7 @@ function c1Context(options = {}) {
 }
 const c1UI = signal => ({ signal, status(){}, render(){}, append(){} });
 
-test('C1: transient Google failure falls back to local engine and reports usedEngine', async () => {
+test('C1: transient Google failure falls back to CT2 and reports usedEngine', async () => {
   const calls = [], statuses = [];
   let mode = '429';
   const ctx = c1Context({
@@ -967,21 +924,23 @@ test('C1: transient Google failure falls back to local engine and reports usedEn
       ? { ok:false, status:429, json: async () => null }
       : Promise.reject(new Error('network down'))
   });
-  ctx.translateTransformers = async () => { calls.push('transformers'); throw new Error('模型不可用'); };
   ctx.translateCT2 = async () => { calls.push('ct2'); return { from:'en', to:'zh', pair:'英语 → 简体中文', result:'你好' }; };
   const ui = { signal:new AbortController().signal, status:s => statuses.push(s), render(){}, append(){} };
   const res = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
   assert.equal(res.result, '你好');
   assert.equal(res.usedEngine, 'ct2');
-  assert.deepEqual(calls, ['transformers','ct2']);
+  assert.deepEqual(calls, ['ct2']);
   assert(statuses.some(s => s.includes('已自动切换') && s.includes('CTranslate2')));
   assert.equal(ctx.selectedEngine('web'), 'web');
+  assert.equal(ctx.selectedEngine('ct2'), 'ct2');
+  assert.equal(ctx.selectedEngine('native'), 'ct2');
+  assert.equal(ctx.selectedEngine(), 'ct2');
   calls.length = 0;
   mode = 'reject';
   const res2 = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
   assert.notEqual(res2.usedEngine, 'web');
   assert.equal(res2.usedEngine, 'ct2');
-  assert.deepEqual(calls, ['transformers','ct2']);
+  assert.deepEqual(calls, ['ct2']);
 });
 
 test('C1: Google permission denial and local engine failures do not trigger fallback', async () => {
@@ -990,37 +949,23 @@ test('C1: Google permission denial and local engine failures do not trigger fall
     chrome: { permissions: { request: async () => false } },
     fetch: async () => { webCalls++; return { ok:true, json:async()=>[[['Hello']],null,'en'] }; }
   });
-  ctx.Translator = function () {};
-  ctx.translateNative = async () => { fallbackCalls++; throw new Error('此环境不支持原生翻译。'); };
-  ctx.translateTransformers = async () => { fallbackCalls++; return { result:'本地' }; };
-  ctx.translateCT2 = async () => { fallbackCalls++; return { result:'本地' }; };
+  ctx.translateCT2 = async () => { fallbackCalls++; throw new Error('本机离线服务未连接'); };
   await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(new AbortController().signal),'web'), /授权/);
   assert.equal(fallbackCalls, 0);
   assert.equal(webCalls, 0);
-  await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(new AbortController().signal),'native'), /不支持/);
+  await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(new AbortController().signal),'ct2'), /未连接/);
   assert.equal(webCalls, 0);
 });
 
-test('C1: ja→zh with opus-mt skips transformers and falls back to native', async () => {
-  const calls = [], statuses = [];
+test('C1: ja→zh skips ct2 and rethrows Google error', async () => {
+  const calls = [];
   const ctx = c1Context({
-    chrome: {
-      permissions: { request: async () => true },
-      runtime: { getURL: p => `chrome-extension://test/${p}` },
-      storage: { local: { get: async d => ({...d, transformersModel:'opus-mt'}) } }
-    },
     fetch: async () => Promise.reject(new Error('network down'))
   });
-  ctx.Translator = function () {};
-  ctx.translateNative = async () => { calls.push('native'); return { from:'ja', to:'zh', pair:'日语 → 简体中文', result:'你好' }; };
-  ctx.translateTransformers = async () => { calls.push('transformers'); throw new Error('should not be called'); };
   ctx.translateCT2 = async () => { calls.push('ct2'); throw new Error('should not be called'); };
-  const res = await ctx.translateText('こんにちは','ja','zh',{
-    signal:new AbortController().signal, status:s => statuses.push(s), render(){}, append(){}
-  }, 'web');
-  assert.equal(res.usedEngine, 'native');
-  assert.deepEqual(calls, ['native']);
-  assert(statuses.some(s => s.includes('已自动切换') && s.includes('浏览器原生翻译')));
+  assert.equal(ctx.fallbackSupported('ct2', 'ja', 'zh'), false);
+  await assert.rejects(ctx.translateText('こんにちは','ja','zh',c1UI(new AbortController().signal),'web'));
+  assert.deepEqual(calls, []);
 });
 
 test('C1: abort after submit does not trigger fallback', async () => {
@@ -1029,26 +974,23 @@ test('C1: abort after submit does not trigger fallback', async () => {
   const ctx = c1Context({
     fetch: async () => { ac.abort(); throw new Error('network down'); }
   });
-  ctx.Translator = function () {};
-  ctx.translateNative = async () => { fallbackCalls++; return { result:'本地' }; };
   ctx.translateCT2 = async () => { fallbackCalls++; return { result:'本地' }; };
   await assert.rejects(ctx.translateText('Hello','en','zh',c1UI(ac.signal),'web'));
   assert.equal(fallbackCalls, 0);
 });
 
-test('C1: selection web transient failure falls back to CT2 with usedEngine', async () => {
+test('C1: selection web transient failure falls back directly to CT2 with usedEngine', async () => {
   let listener;
   const event = { addListener(){} }, chrome = {
     runtime:{id:'test',onInstalled:event,onStartup:event,onMessage:{addListener(fn){listener=fn;}}},
     permissions:{onAdded:event,onRemoved:event,getAll:async()=>({origins:[]})},
-    storage:{onChanged:event,local:{get:async d=>({...d})}},
+    storage:{onChanged:event,local:{get:async d=>({...d,engine:'web'})}},
     commands:{onCommand:event},contextMenus:{onClicked:event}
   };
   let ct2Calls = 0;
   const ctx = environment(['speech.js','shared/preferences.js','selection-worker.js'], {
     chrome,
     translateWeb: async () => { const err = new Error('Google 暂时限制了请求频率'); err.transient = true; throw err; },
-    translateNative: async (t,s,d,ui) => { ui.signal.throwIfAborted(); throw new Error('本机翻译不可用'); },
     translateCT2: async (t,s,d,ui) => { ct2Calls++; ui.signal.throwIfAborted(); return { from:'en', to:'zh', pair:'英语 → 简体中文', result:'你好' }; }
   });
   const sender = {id:'test',tab:{id:4},documentId:'page',frameId:0,url:'https://example.org'};
@@ -1063,233 +1005,177 @@ test('C1: selection web transient failure falls back to CT2 with usedEngine', as
   assert.equal(ct2Calls, 0);
 });
 
-test('llm engine: selection, permission, chat completion, auth and errors', async () => {
-  const calls = [];
-  let allowPermission = true;
-  let nextStatus = 200;
-  let nextBody = { choices: [{ message: { content: '你好，世界！' } }] };
-  const chrome = {
-    storage: {
-      local: {
-        get: async () => ({
-          llmEndpoint: 'http://127.0.0.1:11434/v1/',
-          llmModel: 'qwen2.5:3b',
-          llmApiKey: 'secret-key',
-        }),
-      },
-    },
-    permissions: {
-      contains: async () => allowPermission,
-      request: async () => allowPermission,
-    },
-  };
-  const fakeFetch = async (url, init) => {
-    calls.push({ url, init });
+test('ct2 engine: forwards ct2Model and ct2ModelDir preferences and returns active model', async () => {
+  const sent = [];
+  let pref = 'nllb-600m';
+  let modelDir = 'D:\\CustomModels';
+  let reply = { result: '你好', model: 'nllb-600m' };
+  const makePort = () => {
+    const msg = new Set(), disc = new Set();
     return {
-      ok: nextStatus >= 200 && nextStatus < 300,
-      status: nextStatus,
-      json: async () => nextBody,
+      onMessage: { addListener: f => msg.add(f), removeListener: f => msg.delete(f) },
+      onDisconnect: { addListener: f => disc.add(f), removeListener: f => disc.delete(f) },
+      postMessage: data => { sent.push(data); queueMicrotask(() => { for (const f of [...msg]) f(reply); }); },
+      disconnect() {},
     };
   };
-  const ctx = environment(['native-engine.js', 'llm-engine.js', 'engine.js'], {
-    chrome,
-    fetch: fakeFetch,
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { documentElement: { dataset: {} } },
-  });
-  assert.equal(ctx.selectedEngine('llm'), 'llm');
-  assert.equal(ctx.normalizeLlmEndpoint('http://127.0.0.1:11434/v1/').base, 'http://127.0.0.1:11434/v1');
-  assert.equal(ctx.normalizeLlmEndpoint('http://127.0.0.1:11434/v1').origin, 'http://127.0.0.1/*');
-  assert.throws(() => ctx.normalizeLlmEndpoint('ftp://example.com/v1'));
-
-  const res = await ctx.translateText('Hello world!\n\nSecond line.', 'en', 'zh', {
-    signal: new AbortController().signal,
-    status() {}, render() {},
-  }, 'llm');
-  assert.equal(res.result, '你好，世界！\n\n你好，世界！');
-  assert.equal(res.usedEngine, 'llm');
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
-  assert.equal(calls[0].init.headers.Authorization, 'Bearer secret-key');
-
-  allowPermission = false;
-  await assert.rejects(
-    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
-    /授权/
-  );
-
-  allowPermission = true;
-  nextStatus = 401;
-  await assert.rejects(
-    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
-    /API Key/
-  );
-
-  nextStatus = 404;
-  await assert.rejects(
-    ctx.translateText('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {}, render() {} }, 'llm'),
-    /模型/
-  );
-
-  nextStatus = 200;
-  nextBody = { data: [{ id: 'qwen2.5:3b' }] };
-  const ping = await ctx.testLlmConnection({ llmEndpoint: 'http://127.0.0.1:11434/v1', llmModel: 'qwen2.5:3b', llmApiKey: '' });
-  assert.match(ping, /已就绪/);
-});
-
-test('llm isolation: no online fallback in or out', async () => {
-  const calls = [];
-  const ctx = environment(['native-engine.js', 'llm-engine.js', 'engine.js'], {
+  const ctx = environment(['shared/text.js', 'ct2-engine.js'], {
     chrome: {
-      permissions: { contains: async () => true, request: async () => true },
-      storage: { local: { get: async d => ({ ...d }) } },
+      storage: { local: { get: async () => ({ ct2Model: pref, ct2ModelDir: modelDir }) } },
+      runtime: { connectNative: () => makePort(), lastError: null },
     },
+  });
+  const ok = await ctx.translateCT2('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {} });
+  assert.equal(sent[0].model, 'nllb-600m');
+  assert.equal(sent[0].modelDir, 'D:\\CustomModels');
+  assert.equal(ok.model, 'nllb-600m');
+  assert.equal(ok.result, '你好');
+
+  pref = 'unknown-value';
+  modelDir = '';
+  reply = { result: '世界', model: 'opus-mt' };
+  const normalized = await ctx.translateCT2('World', 'en', 'zh', { signal: new AbortController().signal, status() {} });
+  assert.equal(sent[1].model, 'opus-mt');
+  assert.equal('modelDir' in sent[1], false);
+  assert.equal(normalized.model, 'opus-mt');
+
+  reply = { error: '未安装离线模型：nllb-600m' };
+  await assert.rejects(
+    ctx.translateCT2('Hello', 'en', 'zh', { signal: new AbortController().signal, status() {} }),
+    /未安装离线模型/
+  );
+});
+
+test('speech: VoiceStudio cloned voice synthesis, prefetch and fallback', async () => {
+  const sent = [];
+  const players = [];
+  const utterances = [];
+  let shouldFail = false;
+  class FakeAudio {
+    constructor(src) { this.src = src; this.volume = 1; this.playbackRate = 1; players.push(this); }
+    play() { return Promise.resolve(); }
+    pause() {}
+    removeAttribute() {}
+  }
+  const chrome = {
+    runtime: {
+      sendMessage: async (msg) => {
+        sent.push(msg);
+        if (shouldFail) return { error: 'VoiceStudio 后端未运行。' };
+        return { wav: 'UklGRg==', mime: 'audio/wav' };
+      },
+    },
+  };
+  const ctx = environment(['speech.js'], {
+    Audio: FakeAudio,
+    chrome,
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    speechSynthesis: {
+      getVoices: () => [{ lang: 'zh-CN', localService: true, voiceURI: 'zh' }],
+      speaking: false, pending: false,
+      speak: u => utterances.push(u),
+      cancel() {},
+    },
+  });
+  const btn = { textContent: '读', dataset: {}, setAttribute() {} };
+  const prefs = {
+    speechEnabled: true,
+    speechEngine: 'voicestudio',
+    voiceStudioUrl: 'http://127.0.0.1:3900',
+    voiceStudioProfile: 'my-voice-1',
+    speechVolume: '100',
+    speechRate: '1.2',
+  };
+  let finished = 0;
+  ctx.createReader(() => {}).play([
+    { code: 'zh', text: '你好世界。', button: btn },
+    { code: 'en', text: 'Hello world.', button: btn },
+  ], prefs, () => finished++);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].type, 'voicestudio-speech');
+  assert.equal(sent[0].profileId, 'my-voice-1');
+  assert.equal(sent[0].speed, '1.2');
+  assert.equal(sent[1].text, 'Hello world.');
+  assert.equal(players[0].playbackRate, 1);
+  players[0].onended();
+  await new Promise(r => setImmediate(r));
+  players[1].onended();
+  assert.equal(finished, 1);
+
+  shouldFail = true;
+  ctx.createReader(() => {}).play([{ code: 'zh', text: '回退测试。', button: btn }], prefs);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(utterances.length, 1);
+  assert.equal(utterances[0].text, '回退测试。');
+});
+
+test('quantized engine consolidation: legacy engines removed from UI and routing', () => {
+  const ctx = environment(['shared/text.js', 'engine.js'], {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { documentElement: { dataset: {} } },
-    fetch: async () => { throw new Error('unexpected network'); },
   });
-  ctx.Translator = function () {};
-  ctx.translateLlm = async () => { calls.push('llm'); const err = new Error('模型不可用'); err.transient = true; throw err; };
-  ctx.translateWeb = async () => { calls.push('web'); const err = new Error('Google 限流'); err.transient = true; throw err; };
-  ctx.translateNative = async () => { calls.push('native'); return { from: 'en', to: 'zh', result: '本地' }; };
-  ctx.translateTransformers = async () => { calls.push('transformers'); return { from: 'en', to: 'zh', result: '本地' }; };
-  ctx.translateCT2 = async () => { calls.push('ct2'); return { from: 'en', to: 'zh', result: '本地' }; };
-  const ui = { signal: new AbortController().signal, status() {}, render() {}, append() {} };
-  assert.equal(ctx.fallbackSupported('llm', 'en', 'zh'), false);
-  assert.equal(vm.runInContext("'llm' in fallbackEngineLabels", ctx), false);
+  assert.equal(ctx.selectedEngine('web'), 'web');
+  assert.equal(ctx.selectedEngine('native'), 'ct2');
+  assert.equal(ctx.selectedEngine('ct2'), 'ct2');
+  assert.equal(ctx.selectedEngine('minidict'), 'ct2');
+  assert.equal(ctx.selectedEngine('llm'), 'ct2');
+  assert.equal(ctx.selectedEngine('transformers'), 'ct2');
+  assert.equal(ctx.selectedEngine(), 'ct2');
 
-  await assert.rejects(ctx.translateText('Hello', 'en', 'zh', ui, 'llm'), /模型不可用/);
-  assert.deepEqual(calls, ['llm']);
+  const selCtx = environment([], { __suiSelection: true });
+  vm.runInContext(read('selection.js'), selCtx);
+  assert.equal(selCtx.selectionTitle({ engine: 'web' }, false), '随手译 · Google 网页翻译');
+  assert.equal(selCtx.selectionTitle({ engine: 'ct2' }, false), '随手译 · 本地翻译');
+  assert.equal(selCtx.selectionTitle({ engine: 'web' }, true), '英文纠错 · 本地');
+  const ids = (text, prefs) => Array.from(selCtx.selectionActions(text, prefs), a => a.id);
+  assert.deepEqual(ids('certificate'), ['dict', 'translate']);
+  assert.deepEqual(ids('certificate', { speechEnabled: true }), ['dict', 'translate', 'speak']);
+  assert.deepEqual(ids('take off'), ['dict', 'translate']);
+  assert.deepEqual(ids("Why didn't I think of that?"), ['translate']);
+  assert.deepEqual(ids('First paragraph.\nSecond paragraph.'), ['translate', 'parallel']);
+  assert.deepEqual(ids('word '.repeat(30)), ['translate', 'parallel']);
 
-  calls.length = 0;
-  const res = await ctx.translateText('Hello', 'en', 'zh', ui, 'web');
-  assert.equal(res.usedEngine, 'native');
-  assert.deepEqual(calls, ['web', 'native']);
-});
-
-test('llm selection-worker: routing, 45s timeout and C1 fallback preserved', async () => {
-  let listener;
-  const event = { addListener() {} };
-  const stored = {
-    engine: 'llm',
-    llmEndpoint: 'http://127.0.0.1:11434/v1',
-    llmModel: 'qwen2.5:3b',
-    llmApiKey: '',
-    exclusions: '',
-    localSites: '',
-  };
-  const timeouts = [];
-  const calls = [];
-  let failLlm = false;
-  const chrome = {
-    runtime: { id: 'test', onInstalled: event, onStartup: event, onMessage: { addListener(fn) { listener = fn; } } },
-    permissions: { onAdded: event, onRemoved: event, getAll: async () => ({ origins: ['https://example.org/*'] }) },
-    storage: { onChanged: event, local: { get: async d => ({ ...d, ...stored }) } },
-    commands: { onCommand: event },
-    contextMenus: { onClicked: event },
-  };
-  const ctx = environment(['speech.js', 'shared/preferences.js', 'selection-worker.js'], {
-    chrome,
-    AbortSignal: {
-      any: (...list) => AbortSignal.any(...list),
-      timeout: ms => { timeouts.push(ms); return AbortSignal.timeout(ms); },
-    },
-    translateWeb: async () => { calls.push('web'); return { from: 'en', to: 'zh', result: '网页' }; },
-    translateNative: async () => { calls.push('native'); return { from: 'en', to: 'zh', result: '本地' }; },
-    translateCT2: async () => { calls.push('ct2'); return { from: 'en', to: 'zh', result: '离线' }; },
-    translateLlm: async (t, s, d, ui) => {
-      calls.push('llm');
-      ui.signal.throwIfAborted();
-      if (failLlm) throw new Error('模型不可用');
-      return { from: 'en', to: 'zh', result: '模型' };
-    },
-  });
-  const sender = { id: 'test', tab: { id: 1 }, documentId: 'page', frameId: 0, url: 'https://example.org' };
-  const ask = (message, who = sender) => new Promise(resolve => listener(message, who, resolve));
-
-  stored.engine = 'llm';
-  stored.llmEndpoint = 'http://127.0.0.1:11434/v1';
-  stored.localSites = 'example.org';
-  assert.equal((await ask({ type: 'selection-config' })).engine, 'llm');
-  stored.llmEndpoint = 'https://api.example.com/v1';
-  assert.equal((await ask({ type: 'selection-config' })).engine, 'native');
-  assert.equal((await ask({ type: 'selection-config' }, { ...sender, url: 'https://other.org' })).engine, 'llm');
-  stored.localSites = '';
-
-  stored.engine = 'llm';
-  stored.llmEndpoint = 'http://127.0.0.1:11434/v1';
-  timeouts.length = 0;
-  calls.length = 0;
-  const llmReply = await ask({ type: 'selection-llm', text: 'Hello', requestId: 1 });
-  assert.equal(llmReply.record.usedEngine, 'llm');
-  assert.equal(llmReply.record.result, '模型');
-  assert.deepEqual(calls, ['llm']);
-  assert.deepEqual(timeouts, [45000]);
-
-  stored.engine = 'web';
-  timeouts.length = 0;
-  calls.length = 0;
-  const webReply = await ask({ type: 'selection-web', text: 'Hello', requestId: 2 });
-  assert.equal(webReply.record.usedEngine, 'web');
-  assert.deepEqual(timeouts, [28000]);
-
-  stored.engine = 'ct2';
-  timeouts.length = 0;
-  calls.length = 0;
-  const ct2Reply = await ask({ type: 'selection-ct2', text: 'Hello', requestId: 3 });
-  assert.equal(ct2Reply.record.usedEngine, 'ct2');
-  assert.deepEqual(calls, ['ct2']);
-  assert.deepEqual(timeouts, [28000]);
-
-  stored.engine = 'llm';
-  failLlm = true;
-  calls.length = 0;
-  const failed = await ask({ type: 'selection-llm', text: 'Hello', requestId: 4 });
-  assert.match(failed.error, /模型不可用/);
-  assert.deepEqual(calls, ['llm']);
-  failLlm = false;
-
-  stored.engine = 'web';
-  const mismatch = await ask({ type: 'selection-llm', text: 'Hello', requestId: 5 });
-  assert.match(mismatch.error, /设置已更改/);
-  assert.equal(typeof ctx.selectionConfig, 'function');
-});
-
-test('selection card title: llm cloud vs local endpoint', () => {
-  const ctx = environment([], { __suiSelection: true });
-  vm.runInContext(read('selection.js'), ctx);
-  const title = ctx.selectionTitle;
-  assert.equal(title({ engine: 'llm', llmEndpoint: 'https://api.openai.com/v1' }, false), '随手译 · 云端 AI');
-  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://127.0.0.1:11434/v1' }, false), '随手译 · 本地/自定义 AI');
-  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://localhost:11434/v1' }, false), '随手译 · 本地/自定义 AI');
-  assert.equal(title({ engine: 'llm', llmEndpoint: 'http://[::1]:11434/v1' }, false), '随手译 · 本地/自定义 AI');
-  assert.equal(title({ engine: 'web' }, false), '随手译 · Google 网页翻译');
-  assert.equal(title({ engine: 'native' }, false), '随手译 · 本地翻译');
-  assert.equal(title({ engine: 'llm', llmEndpoint: 'https://api.openai.com/v1' }, true), '英文纠错 · 本地');
-});
-
-test('llm settings: permission request and manifest optional host permissions', () => {
-  const manifest = JSON.parse(read('manifest.json'));
-  assert(manifest.optional_host_permissions.includes('http://*/*'));
-  assert(manifest.optional_host_permissions.includes('https://*/*'));
-  assert(!manifest.permissions.some(p => p === '<all_urls>' || p.includes('://')));
-  const settings = read('settings.js');
-  assert(settings.includes('chrome.permissions.request'));
-  assert(settings.includes('测试 AI 接口连接'));
-  assert(settings.includes("$('testLlm').onclick"));
-  assert(settings.includes('normalizeLlmEndpoint(prefs.llmEndpoint)'));
-  const saveStart = settings.indexOf("action('save'");
-  const saveEnd = settings.indexOf("$('testLlm').onclick");
-  const saveSegment = settings.slice(saveStart, saveEnd);
-  assert(saveSegment.indexOf('chrome.permissions.request') < saveSegment.indexOf('await local.get(defaults)'));
-  const settingsHtml = read('settings.html');
-  for (const id of ['llmEndpoint', 'llmModel', 'llmApiKey', 'testLlm', 'llmStatus']) {
-    assert(settingsHtml.includes(`id="${id}"`), id);
+  for (const file of ['settings.html', 'popup.html', 'journal-worker.js']) {
+    const src = read(file);
+    assert(!src.includes('native-engine.js'), file);
+    assert(!src.includes('llm-engine.js'), file);
+    assert(!src.includes('transformers-engine.js'), file);
+    assert(!src.includes('value="native"'), file);
+    assert(!src.includes('value="llm"'), file);
+    assert(!src.includes('value="transformers"'), file);
   }
-  const popupHtml = read('popup.html');
-  assert(popupHtml.includes('value="llm"'));
-  assert(popupHtml.includes('llm-engine.js'));
-  assert(read('journal-worker.js').includes('llm-engine.js'));
+  assert(read('settings.html').includes('id="ct2ModelDir"'));
+  const manifest = JSON.parse(read('manifest.json'));
+  assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'self'");
+  assert(!fs.existsSync(path.resolve(__dirname, '..', 'native-engine.js')));
+  assert(!fs.existsSync(path.resolve(__dirname, '..', 'vendor')));
+});
+test('favorite: only allow words and short phrases, reject full sentences', () => {
+  let called = 0;
+  const ctx = environment(['favorite.js'], {
+    chrome: { runtime: { sendMessage: async () => { called++; return {}; } } },
+  });
+  for (const ok of ['certificate', 'take off', 'in order to', '理所当然']) {
+    assert.equal(ctx.canFavoriteWord(ok), true, ok);
+  }
+  for (const bad of [
+    'The server crashed.',
+    "Why didn't I think of that?",
+    'Hello, world',
+    'Although the server crashed during deployment the team recovered',
+    '你好，这是一个本地翻译测试。',
+    'first\nsecond',
+  ]) {
+    assert.equal(ctx.canFavoriteWord(bad), false, bad);
+  }
+  const btn = { hidden: false, onclick: () => {} };
+  ctx.bindFavorite(btn, 'The server crashed.', { from: 'en', to: 'zh', result: '服务器崩溃了。' }, () => {});
+  assert.equal(btn.hidden, true);
+  assert.equal(btn.onclick, null);
+  assert.equal(called, 0);
 });
 
 

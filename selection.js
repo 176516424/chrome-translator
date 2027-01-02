@@ -1,11 +1,21 @@
 function selectionTitle(prefs, proof) {
   if (proof) return '英文纠错 · 本地';
   if (prefs.engine === 'web') return '随手译 · Google 网页翻译';
-  if (prefs.engine === 'llm') {
-    return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\b/i.test(prefs.llmEndpoint || '')
-      ? '随手译 · 本地/自定义 AI' : '随手译 · 云端 AI';
-  }
   return '随手译 · 本地翻译';
+}
+function selectionActions(text, prefs = {}) {
+  const trimmed = String(text || '').trim();
+  const shortWord = !/[\r\n]/.test(trimmed) && trimmed.length <= 48 &&
+    /^[a-z]+(?:['’-][a-z]+)*(?:\s+[a-z]+(?:['’-][a-z]+)*){0,2}$/i.test(trimmed);
+  const longOrMulti = /[\r\n]/.test(trimmed) || trimmed.length > 120;
+  const actions = shortWord
+    ? [{ id:'dict', label:'查词', primary:true }, { id:'translate', label:'翻译', primary:false }]
+    : [{ id:'translate', label:'翻译', primary:true }];
+  if (!shortWord && longOrMulti) actions.push({ id:'parallel', label:'双语阅读', primary:false });
+  if (prefs.speechEnabled && trimmed && trimmed.length <= 300) {
+    actions.push({ id:'speak', label:'🔊', title:'朗读', primary:false });
+  }
+  return actions;
 }
 (() => {
   if (globalThis.__suiSelection) return;
@@ -91,7 +101,7 @@ function selectionTitle(prefs, proof) {
     placeHost();
     node('style', `section{font:14px/1.55 system-ui,sans-serif;direction:ltr;text-align:left;color:${dark?'#edf2ff':'#1b2944'};background:${dark?'#202a3a':'#fff'};border:1px solid #889bc477;box-shadow:0 5px 24px #0b1b4440;border-radius:13px;padding:5px;max-width:calc(100vw - 42px);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
       section.card{padding:12px;width:330px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}button{font:inherit;cursor:pointer;color:white;background:#3956c8;border:none;border-radius:8px;padding:4px 10px}button:disabled{opacity:.5}p{margin:9px 0;white-space:pre-wrap;max-height:16vh;overflow:auto;opacity:.75}article{white-space:pre-wrap;font-size:16px;margin:10px 0;max-height:29vh;overflow:auto}small{font-size:12px}`);
-    node('style',`section.card{padding:16px;border-radius:16px;box-shadow:0 12px 40px #0f172a26}header{justify-content:flex-start}header b{margin-right:auto}button{background:#2563eb;font-size:13px;padding:6px 10px}header button{background:transparent;color:inherit;border:1px solid #94a3b866}button[aria-pressed=true]{background:#1d4ed8;color:white}article{border-top:1px solid #94a3b855;padding:12px 0;font-size:17px}footer{margin-top:8px}small{overflow-wrap:anywhere}button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}`);
+    node('style',`section.bar{display:flex;align-items:center;gap:5px;padding:4px;border-radius:12px}section.card{padding:16px;border-radius:16px;box-shadow:0 12px 40px #0f172a26}header{justify-content:flex-start}header b{margin-right:auto}button{background:#2563eb;font-size:13px;padding:6px 10px;white-space:nowrap}button:hover{filter:brightness(1.06)}button.ghost,header button{background:transparent;color:inherit;border:1px solid #94a3b866}button.ghost:hover{background:#94a3b822;filter:none}button[aria-pressed=true]{background:#1d4ed8;color:white}article{border-top:1px solid #94a3b855;padding:12px 0;font-size:17px}footer{margin-top:8px}small{overflow-wrap:anywhere}button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}`);
     const box = node('section');
     box.setAttribute('role','region');
     box.setAttribute('aria-label','随手译');
@@ -153,30 +163,13 @@ function selectionTitle(prefs, proof) {
           const label=`${index+1} / ${parts.length}`;
           const target=rows[index].translation;
           note.textContent=`翻译中 · ${label}`;
-          if (web || prefs.engine === 'ct2' || prefs.engine === 'llm') {
-            const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-            const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
-            signal.addEventListener('abort',abort,{once:true});
-            const reply=await send({type:web?'selection-web':prefs.engine==='ct2'?'selection-ct2':'selection-llm',reading:true,text:part,requestId})
-              .finally(()=>signal.removeEventListener('abort',abort));
-            if (!reply?.record) throw new Error(reply?.error || '翻译失败。');
-            target.textContent=reply.record.result;
-          } else {
-            const result=await translateNative(part,prefs.source,prefs.target,{
-              signal,status:s=>note.textContent=`${label} · ${s}`,append(){},render:s=>target.textContent=s,
-              confirm(name,create) {
-                note.textContent=`${name}需下载模型`;
-                return new Promise((resolve,reject)=>{
-                  signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
-                  const download=button(footer,'下载',()=>{
-                    download.remove();
-                    try {resolve(create());} catch (error) {reject(error);}
-                  });
-                });
-              }
-            });
-            target.textContent=result.result;
-          }
+          const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+          const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
+          signal.addEventListener('abort',abort,{once:true});
+          const reply=await send({type:web?'selection-web':'selection-ct2',reading:true,text:part,requestId})
+            .finally(()=>signal.removeEventListener('abort',abort));
+          if (!reply?.record) throw new Error(reply?.error || '翻译失败。');
+          target.textContent=reply.record.result;
         }
         note.textContent=`完成 · ${parts.length} 段 · 未写入翻译记录`;
       } catch (error) {
@@ -223,11 +216,11 @@ function selectionTitle(prefs, proof) {
             return;
           }
           record=reply.record;
-        } else if ((web || prefs.engine === 'ct2' || prefs.engine === 'llm') && !proof) {
+        } else if (!proof) {
           const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
           const abort = () => send({type:'selection-cancel',requestId}).catch(() => {});
           signal.addEventListener('abort',abort,{once:true});
-          const response = await send({type:web?'selection-web':prefs.engine==='ct2'?'selection-ct2':'selection-llm',text,instant,requestId})
+          const response = await send({type:web?'selection-web':'selection-ct2',text,instant,requestId})
             .finally(() => signal.removeEventListener('abort',abort));
           if (!response?.record) throw new Error(response?.error || '翻译失败，请稍后再试。');
           record = response.record;
@@ -245,7 +238,7 @@ function selectionTitle(prefs, proof) {
               });
             }
           };
-          record = proof ? await writeEnglish(text,'proof',null,localUI) : await translateNative(text,prefs.source,prefs.target,localUI);
+          record = await writeEnglish(text,'proof',null,localUI);
         }
         signal.throwIfAborted();
         title.textContent = record.pair;
@@ -267,9 +260,9 @@ function selectionTitle(prefs, proof) {
           if (dictionary) translated.textContent='朗读释义';
           bindSpeech(reader,prefs,original,translated,query,record,!dictionary);
         }
-        note.textContent = proof ? (record.result === text ? '未发现需修改内容' : '本地建议 · 不改动网页') : web ? 'Google 网页翻译' : 'Chrome 本地翻译';
+        note.textContent = proof ? (record.result === text ? '未发现需修改内容' : '本地建议 · 不改动网页') : web ? 'Google 网页翻译' : '离线量化翻译';
         if (dictionary) note.textContent='离线查词';
-        if (!proof) {
+        if (!proof && canFavoriteWord(record.headword || query)) {
           const star = node('button','',footer);
           star.style.whiteSpace = 'nowrap';
           const context=prefs.keepContext && prefs.granted && query===text && record.from==='en'?selectedContext(range,query,record):null;
@@ -287,10 +280,21 @@ function selectionTitle(prefs, proof) {
     }
     if (double || hover) return run(false,false,true);
     if (passive && !prefs.instant) {
-      button(box,'离线查词',()=>run(false,false,true));
-      button(box,web ? 'Google 翻译' : '本地翻译',() => run());
-      button(box,'英文纠错',() => run(false,true));
-      button(box,web?'双语阅读 · Google':'双语阅读 · 本地',()=>readParallel());
+      box.className = 'bar';
+      const reader = prefs.speechEnabled ? createReader(() => {}) : null;
+      if (reader) signal.addEventListener('abort', reader.stop, { once:true });
+      for (const item of selectionActions(text, prefs)) {
+        const el = button(box, item.label, () => {
+          if (item.id === 'dict') return run(false, false, true);
+          if (item.id === 'translate') return run();
+          if (item.id === 'parallel') return readParallel();
+          if (item.id === 'speak' && reader) {
+            reader.play([{ button:el, text, code:/\p{Script=Han}/u.test(text) ? 'zh' : 'en' }], prefs);
+          }
+        });
+        if (!item.primary) el.className = 'ghost';
+        if (item.title) el.title = item.title;
+      }
       place();
     } else run(passive);
   }

@@ -5,9 +5,7 @@
   <title>随手译 · 设置</title>
   <link rel="stylesheet" href="shared/theme.css">
   <link rel="stylesheet" href="settings.css">
-  <script defer src="native-engine.js"></script>
-  <script defer src="llm-engine.js"></script>
-  <script defer src="transformers-engine.js"></script>
+  <script defer src="shared/text.js"></script>
   <script defer src="ct2-engine.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="journal.js"></script>
@@ -26,18 +24,12 @@
   <fieldset disabled id="panel">
     <h1 id="heading">常规设置</h1>
     <section>
-      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option><option value="ct2">离线中英 CPU</option><option value="llm">本地/自定义 AI（Ollama / OpenAI 兼容）</option><option value="transformers">Transformers.js 本地 AI</option></select></label>
-      <p>离线中英：首次运行 native-host/register.cmd，输入扩展 ID：<code id="ct2Id"></code>。</p>
+      <label>翻译引擎<select id="engine"><option value="ct2">离线中英 INT8（本机量化 · 默认免下载）</option><option value="web">Google 网页翻译（在线）</option></select></label>
+      <label>离线中英量化模型<select id="ct2Model"><option value="opus-mt">Opus-MT INT8（推荐 · 快，76 MB/方向）</option><option value="nllb-600m">NLLB-200-600M INT8（长难句/术语更强，601 MB；&lt;unk&gt; 自动回退 Opus-MT）</option></select></label>
+      <label>本地模型目录（留空用默认目录）<input id="ct2ModelDir" type="text" placeholder="例如 D:\suishouyi-models（含 en_zh、zh_en 等目录）"></label>
       <div class="row"><button type="button" id="testNativeHost">检测本机离线服务</button><small id="nativeHostStatus" role="status"></small></div>
-      <label>本地/自定义 AI 接口地址<input id="llmEndpoint" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
-      <label>模型名称<input id="llmModel" type="text" placeholder="qwen2.5:3b"></label>
-      <label>API Key（本地 Ollama 可留空）<input id="llmApiKey" type="password" autocomplete="off" placeholder="留空表示无需密钥"></label>
-      <div class="row"><button type="button" id="testLlm">测试 AI 接口连接</button><small id="llmStatus" role="status"></small></div>
-      <label>Transformers.js 模型<select id="transformersModel"><option value="opus-mt">OPUS-MT 中英轻量模型（推荐）</option><option value="nllb-200">NLLB-200 多语言模型</option></select></label>
-      <label>Transformers.js 推理设备<select id="transformersDevice"><option value="auto">自动（WASM 优先，回退 WebGPU）</option><option value="webgpu">仅 WebGPU</option><option value="wasm">仅 WASM (CPU)</option></select></label>
-      <div class="row"><button type="button" id="testWebGPU">检测 WebGPU 与离线资源</button><small id="webgpuStatus" role="status"></small></div>
-      <p>网页翻译会在提交时将原文发送给 Google，无需密钥。非公开接口可能限流或变更。敏感内容请选择本地翻译。</p>
-      <p>Transformers.js 本地 AI 仅用于弹窗与独立窗口（网页划词与整页翻译仍使用 Chrome 本地翻译），完全在浏览器内运行（WebGPU / WASM），离线使用需将运行库与 ONNX 模型放入 <code>vendor/</code> 目录，不会自动联网下载模型。</p>
+      <p>本地离线翻译直接加载本机 CTranslate2 INT8 量化模型，无需联网下载模型、无需大模型或云端 API。可填写自定义模型目录路径，或使用便携包中双击 <code>一键注册本机服务.cmd</code> 自动注册（当前扩展 ID：<code id="ct2Id"></code>）。</p>
+      <p>网页翻译会在提交时将原文发送给 Google，无需密钥。敏感内容请保持使用本地离线量化引擎。</p>
     </section>
     <section>
       <label>默认原文语言<select id="source"><option value="auto">自动识别</option></select></label>
@@ -51,9 +43,12 @@
     </section>
     <section>
       <strong>本机离线朗读</strong>
-      <label>英文朗读引擎<select id="speechEngine"><option value="system">系统语音</option><option value="kitten">KittenTTS 离线 CPU（美式）</option></select></label>
+      <label>朗读引擎<select id="speechEngine"><option value="system">系统语音</option><option value="kitten">KittenTTS 离线 CPU（美式）</option><option value="voicestudio">VoiceStudio 本地克隆音色（中英）</option></select></label>
       <label>KittenTTS 音色<select id="kittenVoice"><option>Jasper</option><option>Bella</option><option>Luna</option><option>Bruno</option><option>Rosie</option><option>Hugo</option><option>Kiki</option><option>Leo</option></select></label>
-      <p>KittenTTS 与离线中英共用本机注册，首次合成需要加载模型。中文、严格口音对照及合成失败时使用系统本地语音。两项自动朗读都开启时，先读原文再读译文。</p>
+      <label>VoiceStudio 接口地址<input id="voiceStudioUrl" type="url" placeholder="http://127.0.0.1:3900"></label>
+      <label>VoiceStudio 克隆音色<select id="voiceStudioProfile"><option value="">请先刷新音色列表</option></select></label>
+      <div class="row"><button type="button" id="refreshVoiceStudio">刷新克隆音色列表</button><small id="voiceStudioStatus" role="status"></small></div>
+      <p>KittenTTS 与离线中英共用本机注册，首次合成需要加载模型；VoiceStudio 克隆音色已内置在 <code>native-host/voicestudio/</code>（无需外部服务或端口，支持中英文；也可填本机回环地址覆盖）。严格口音对照及合成失败时回退至系统本地语音。两项自动朗读都开启时，先读原文再读译文。</p>
       <label><input id="speechEnabled" type="checkbox"> 启用朗读</label>
       <label><input id="autoOriginal" type="checkbox"> 翻译后自动朗读原文</label>
       <label><input id="autoTranslation" type="checkbox"> 翻译后自动朗读译文</label>

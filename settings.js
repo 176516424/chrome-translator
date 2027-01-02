@@ -17,17 +17,6 @@ for (const name of Object.keys(pages)) {
   document.querySelector('nav').append(item);
 }
 displayPage(location.hash==='#dictionary'?'离线词典':location.hash==='#learning'?'我的单词本':'常规设置');
-{
-  const select = $('engine');
-  const legacy = select?.querySelector('option[value="transformers"]');
-  if (legacy && !select.querySelector('optgroup')) {
-    const group = document.createElement('optgroup');
-    group.label = '高级（未就绪）';
-    legacy.textContent = 'Transformers.js 本地 AI（未就绪：未内置 vendor 运行库）';
-    group.append(legacy);
-    select.append(group);
-  }
-}
 async function showPermissions() {
   const {origins} = await chrome.permissions.getAll();
   $('origins').replaceChildren();
@@ -117,12 +106,50 @@ async function loadJournal() {
   }
   sections[5].inert = !journalReady;
 }
+function renderVoiceStudioProfiles(profiles, selected = '') {
+  const select = $('voiceStudioProfile');
+  select.replaceChildren();
+  if (!profiles.length && !selected) {
+    select.add(new Option('请先刷新音色列表', ''));
+    return;
+  }
+  if (!profiles.length && selected) {
+    select.add(new Option(`已选音色（${selected}）`, selected));
+    select.value = selected;
+    return;
+  }
+  for (const profile of profiles) {
+    select.add(new Option(`${profile.name} · ${profile.kind} (${profile.language})`, profile.id));
+  }
+  if (selected && !profiles.some(p => p.id === selected)) {
+    select.add(new Option(`已选音色（${selected}）`, selected));
+  }
+  select.value = selected && Array.from(select.options).some(o => o.value === selected) ? selected : profiles[0].id;
+}
+$('refreshVoiceStudio').onclick = async () => {
+  const note = $('voiceStudioStatus');
+  note.textContent = '正在读取音色列表…';
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'voicestudio-profiles', url: $('voiceStudioUrl').value });
+    if (!reply?.ok) throw new Error(reply?.error || '未收到音色列表。');
+    const prev = $('voiceStudioProfile').value;
+    renderVoiceStudioProfiles(reply.profiles, prev);
+    if (reply.profiles.length && prev !== $('voiceStudioProfile').value) {
+      dirty = true;
+      message('有未保存的更改');
+    }
+    note.textContent = reply.profiles.length ? `已加载 ${reply.profiles.length} 个音色` : '未找到可用克隆音色，请先在 VoiceStudio 中创建。';
+  } catch (error) {
+    note.textContent = error.message;
+  }
+};
 async function load() {
   const prefs = await local.get(defaults);
   const state = await session.get('remember');
   prefs.engine = selectedEngine(prefs.engine);
   preview.stop();
   voiceOptions(prefs);
+  renderVoiceStudioProfiles([], prefs.voiceStudioProfile);
   for (const id of Object.keys(defaults)) $(id)[typeof defaults[id] === 'boolean' ? 'checked' : 'value'] = prefs[id];
   levels();
   $('remember').checked = !!state.remember;
@@ -213,21 +240,12 @@ action('save', async () => {
     if (/[\/:*?#@]/.test(name)) throw new Error('请只填写域名，例如 example.org。');
     return new URL('https://' + name).hostname;
   }).join('\n');
-  if (prefs.engine === 'llm') {
+  prefs.ct2ModelDir = (prefs.ct2ModelDir || '').trim().replace(/^["']+|["']+$/g, '');
+  if (/^(\\\\|\/\/)/.test(prefs.ct2ModelDir)) {
     displayPage('常规设置');
-    const endpoint = normalizeLlmEndpoint(prefs.llmEndpoint);
-    if (!prefs.llmModel.trim()) throw new Error('请先填写模型名称（例如 qwen2.5:3b）。');
-    if (typeof chrome.permissions?.request !== 'function') {
-      throw new Error('当前环境不支持扩展权限申请。请先点击「测试 AI 接口连接」校验连接，或在扩展管理页确认接口地址可访问后再保存。');
-    }
-    let granted = false;
-    try {
-      granted = await chrome.permissions.request({ origins:[endpoint.origin] });
-    } catch {
-      granted = false;
-    }
-    if (!granted) throw new Error('未获得访问该模型接口地址的权限。请先点击「测试 AI 接口连接」完成授权并确认连接可用后再保存。');
+    throw new Error('本地模型目录仅支持本机磁盘路径，不支持网络共享 UNC 路径。');
   }
+  $('ct2ModelDir').value = prefs.ct2ModelDir;
   if (prefs.instant && prefs.engine === 'web' && !window.confirm('在所有已授权且未排除的网站，选中文字会自动发送给 Google。确认开启？')) return '已取消保存。';
   const previous = await local.get(defaults);
   const patch = Object.fromEntries(Object.entries(prefs).filter(([key,value]) => previous[key] !== value));
@@ -244,21 +262,8 @@ action('save', async () => {
   dirty = false;
   if (!journalReady) return '已保存常规设置，记录设置尚未就绪。';
   if ('backupMd' in patch || 'backupJson' in patch) return '已保存。单词本：'+(await bookRequest('sync')).sync;
-  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : prefs.engine === 'llm' ? '已保存。使用本地/自定义 AI 翻译。' : prefs.engine === 'transformers' ? '已保存。使用 Transformers.js 本地 AI 翻译。' : '已保存。使用本地翻译。';
+  return prefs.engine === 'web' ? '已保存。使用 Google 网页翻译。' : '已保存。使用本机量化离线中英翻译。';
 });
-$('testLlm').onclick = async () => {
-  const note = $('llmStatus');
-  note.textContent = '正在测试连接…';
-  try {
-    note.textContent = await testLlmConnection({
-      llmEndpoint: $('llmEndpoint').value,
-      llmModel: $('llmModel').value,
-      llmApiKey: $('llmApiKey').value,
-    });
-  } catch (error) {
-    note.textContent = error.message;
-  }
-};
 $('testNativeHost').onclick = () => {
   const note = $('nativeHostStatus');
   note.textContent = '正在检测本机宿主…';
@@ -283,55 +288,19 @@ $('testNativeHost').onclick = () => {
   };
   const onMessage = (reply) => {
     if (!reply?.ok) return onDisconnect();
-    finish(`本机宿主已连接 · 离线中英：${reply.ct2 ? '就绪' : '缺少模型或依赖'} · KittenTTS：${reply.kitten ? '就绪' : '缺少模型或依赖'} · 增强查词：${reply.words ? '就绪' : '缺少依赖'}`);
+    if (reply.dir_error) {
+      return finish(`本机宿主已连接 · 模型目录无效：${reply.dir_error}`);
+    }
+    const ct2Label = reply.ct2 ? `就绪（${(reply.ct2_models || ['opus-mt']).join(' / ')}）` : '缺少模型或依赖';
+    const syntaxLabel = reply.syntax ? '就绪' : '未安装（可选）';
+    const cloneLabel = reply.voicestudio ? '已内置' : '未内置（需外部 3900 后端）';
+    finish(`本机宿主已连接 · 模型目录：${reply.models_dir || '默认'} · 离线中英：${ct2Label} · 英文写作 Q4：${reply.writing ? '就绪' : '未安装（可选）'} · KittenTTS：${reply.kitten ? '就绪' : '缺少模型或依赖'} · 克隆音色：${cloneLabel} · 增强查词：${reply.words ? '就绪' : '缺少依赖'} · ONNX 句法：${syntaxLabel}`);
   };
   const timer = setTimeout(onDisconnect, 10000);
   port.onMessage.addListener(onMessage);
   port.onDisconnect.addListener(onDisconnect);
-  try { port.postMessage({ action: 'health' }); } catch { onDisconnect(); }
-};
-$('testWebGPU').onclick = async () => {
-  const note = $('webgpuStatus');
-  note.textContent = '正在检测…';
-  const parts = [];
-  if (!navigator.gpu) {
-    parts.push('WebGPU 不可用（将自动回退 WASM）');
-  } else {
-    try {
-      const adapter = await navigator.gpu.requestAdapter();
-      parts.push(adapter ? 'WebGPU 可用' : '未检测到 GPU 适配器（将回退 WASM）');
-    } catch {
-      parts.push('WebGPU 检测失败（将回退 WASM）');
-    }
-  }
-  const exists = async (rel) => {
-    try {
-      const res = await fetch(chrome.runtime.getURL(rel), { method: 'HEAD', cache: 'no-store' });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  };
-  const runtimeFiles = ['vendor/transformers/transformers.min.js', 'vendor/transformers/ort-wasm-simd-threaded.jsep.wasm'];
-  const runtimeReady = (await Promise.all(runtimeFiles.map(exists))).every(Boolean);
-  parts.push(runtimeReady ? '运行库就绪' : '缺少 vendor/transformers 运行库（transformers.min.js / ort-wasm-simd-threaded.jsep.wasm）');
-  // 与 transformers-worker.js 的 DTYPE_BY_DEVICE 保持一致：WASM(q8) 为默认路径，WebGPU(fp32) 为可选项。
-  const checkPreset = async (files) => {
-    const ready = await Promise.all(['opus-mt-en-zh', 'opus-mt-zh-en'].flatMap((dir) =>
-      files.map((file) => exists(`vendor/models/Xenova/${dir}/onnx/${file}`))));
-    return { ok: ready.every(Boolean), any: ready.some(Boolean) };
-  };
-  let modelsReady = true;
-  const required = { label: 'WASM 模型（q8）', files: ['encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx'] };
-  const wasm = await checkPreset(required.files);
-  modelsReady = wasm.ok;
-  parts.push(wasm.ok ? `${required.label}就绪` : wasm.any ? `${required.label}部分缺失` : `缺少${required.label}`);
-  const optional = { label: 'WebGPU 模型（fp32）', files: ['encoder_model.onnx', 'decoder_model_merged.onnx'] };
-  const webgpu = await checkPreset(optional.files);
-  parts.push(webgpu.ok ? `${optional.label}就绪` : `${optional.label}未安装（可选）`);
-  if (!runtimeReady || !modelsReady) parts.push('可在扩展目录运行 node scripts/provision-transformers.mjs 补齐');
-  if (!webgpu.ok) parts.push('WebGPU（fp32）可选：运行 node scripts/provision-transformers.mjs --dtypes=fp32 安装，--verify 可离线校验已装文件');
-  note.textContent = parts.join(' · ');
+  const modelDir = $('ct2ModelDir').value.trim().replace(/^["']+|["']+$/g, '');
+  try { port.postMessage({ action: 'health', ...(modelDir ? { modelDir } : {}) }); } catch { onDisconnect(); }
 };
 action('purge', async () => { await purge(); return '已清除会话缓存。已打开窗口中的文本仍可手动清空。'; });
 action('reset', async () => {

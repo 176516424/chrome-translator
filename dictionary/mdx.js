@@ -43,14 +43,57 @@ async function mdxBlock(input,size) {
   return data;
 }
 function mdxText(html) {
-  const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
-  return html.replace(/\0/g,'').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
-    .replace(/<\/?(?:br|p|div|li|tr|hr)\b[^>]*>/gi,'\n').replace(/<[^>]+>/g,'')
-    .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(raw,name)=>{
+  const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'};
+  const blockTag=/<\/?(?:br|p|div|li|tr|hr|h[1-6]|dt|dd|blockquote|section|article|entry|top-g|h-g|p-g|sn-gs|sn-g|sd-g|x-gs|x-g|xr-gs|xr-g|id-gs|id-g|pv-gs|pv-g|ifs-g|un|collapse|sense|example|idiom|phrase|note|gram-g|res-g)\b[^>]*>/gi;
+  const inlinePair=/([A-Za-z0-9\p{Script=Han}])<\/(?:span|a|b|strong|i|em|cl|xh|xt|xr|eb|ei|x|d|chn|g|gl|ndv|pos|font|small)\s*><(?:span|a|b|strong|i|em|cl|xh|xt|xr|eb|ei|x|d|chn|g|gl|ndv|pos|font|small)\b[^>]*>([A-Za-z0-9\p{Script=Han}])/gu;
+  const inlineEdge=/([A-Za-z0-9\p{Script=Han}])<\/?(?:span|a|cl|xh|xt|xr|eb|ei|x|d|chn|g|gl|ndv|pos|font|small)\b[^>]*>([A-Za-z0-9\p{Script=Han}])/gu;
+  let s=html.replace(/\0/g,'')
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
+    .replace(/<!--[\s\S]*?-->/g,'')
+    // HTML source line breaks and tabs are layout whitespace, not real line breaks.
+    .replace(/[\r\n\t]+/g,' ')
+    .replace(/<\/t[dh]\s*><t[dh]\b[^>]*>/gi,' ')
+    .replace(blockTag,'\n')
+    .replace(inlinePair,'$1 $2')
+    .replace(inlinePair,'$1 $2')
+    .replace(inlineEdge,'$1 $2')
+    .replace(inlineEdge,'$1 $2')
+    .replace(/<[^>]+>/g,'')
+    .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|ndash|mdash|lsquo|rsquo|ldquo|rdquo);/gi,(raw,name)=>{
       if (name[0]!=='#') return entities[name.toLowerCase()];
       const n=Number(name.slice(1).replace(/^x/i,'0x'));
       return n>0 && n<=0x10ffff?String.fromCodePoint(n):raw;
-    }).replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').trim();
+    })
+    .replace(/([)\]])([A-Za-z])/g,'$1 $2')
+    .replace(/([^\n])\s*([♦◆►☞])/g,'$1\n$2')
+    .replace(/([^\n])\s+(\d{1,2}\s*[★☆])/g,'$1\n$2')
+    .replace(/[ \t\u00a0]+/g,' ')
+    .replace(/\s*\n\s*/g,'\n')
+    .trim();
+  if (!s) return '';
+  const rawLines=s.split('\n').map(l=>l.trim()).filter(Boolean);
+  const merged=[];
+  const soloOpen=/^[(\[]$/;
+  const soloClose=/^[)\]]$/;
+  const soloMarker=/^(?:[♦◆◇►•▶☞★☆→]|\d{1,2}\.?)(?:\s+(?:[♦◆◇►•▶☞★☆→]|\d{1,2}\.?))*$/;
+  for (let i=0;i<rawLines.length;i++) {
+    let cur=rawLines[i];
+    if (soloClose.test(cur) && merged.length) {
+      merged[merged.length-1]+=cur;
+      continue;
+    }
+    if ((soloOpen.test(cur) || soloMarker.test(cur)) && i+1<rawLines.length) {
+      const sep=soloOpen.test(cur)?'':' ';
+      rawLines[i+1]=cur+sep+rawLines[i+1];
+      continue;
+    }
+    merged.push(cur);
+  }
+  return merged
+    .map(l=>l.replace(/\(\s+/g,'(').replace(/\s+\)/g,')').replace(/\[\s+/g,'[').replace(/\s+\]/g,']').replace(/\s+([,.;:!?])/g,'$1').trim())
+    .filter(Boolean)
+    .join('\n')
+    .trim();
 }
 async function readMdx(file) {
   const src=mdxCursor(new Uint8Array(await file.arrayBuffer()));

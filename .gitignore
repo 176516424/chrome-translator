@@ -4,10 +4,9 @@ native-host/packages/
 native-host/tools-packages/
 native-host/speech-packages/
 native-host/models/
+native-host/voicestudio/
 native-host/host.json
-
-# Transformers.js local AI runtime (provisioned by scripts/provision-transformers.mjs)
-vendor/models/
-vendor/transformers/*
-!vendor/transformers/README.md
+native-host/config.json
+native-host/llama/
+dist/
 

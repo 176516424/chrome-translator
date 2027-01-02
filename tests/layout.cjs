@@ -216,7 +216,7 @@ window.addEventListener('load',()=>setTimeout(async()=>{
     ok &&= notes.length===2 && notes[1].textContent.includes('现在完成时') && notes[1].textContent.includes('被动语态');
     notes[1]?.querySelector('summary').click();
     ok &&= notes[1]?.open && result.querySelector('.grammarClause')?.textContent.includes('宾语从句') && translated===2;
-    document.querySelector('[data-task=proof]').click();
+    document.querySelector('[data-task=writing]').click();
     input.value='He go';input.dispatchEvent(new Event('input'));
     await form.onsubmit(new Event('submit'));
     ok &&= result.textContent==='He goes.' && (windowMode || sidePanelMode || document.body.offsetHeight<=600);
@@ -224,7 +224,8 @@ window.addEventListener('load',()=>setTimeout(async()=>{
     ok &&= input.value==='He goes';
     document.querySelector('#accept').click();
     ok &&= input.value==='He goes.';
-    document.querySelector('[data-task=rewrite]').click();
+    document.querySelector('#style').value='more-formal';
+    document.querySelector('#style').onchange();
     await form.onsubmit(new Event('submit'));
     ok &&= result.textContent==='He is going.';
     document.querySelector('#useTranslation').click();

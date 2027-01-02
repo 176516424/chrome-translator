@@ -8,28 +8,22 @@ darkMedia.addEventListener('change', () => applyTheme(themeChoice));
 applyTheme();
 
 function selectedEngine(value) {
-  if (value === 'minidict' || value === 'ct2') return 'ct2';
-  return value === 'native' || value === 'transformers' || value === 'llm' ? value : 'web';
+  return value === 'web' ? 'web' : 'ct2';
 }
 
-const fallbackEngineLabels = { native:'浏览器原生翻译', transformers:'Transformers.js', ct2:'CTranslate2' };
+const fallbackEngineLabels = { ct2:'CTranslate2' };
 
 function callEngine(mode, text, source, target, ui) {
-  if (mode === 'ct2') return translateCT2(text,source,target,ui);
-  if (mode === 'native') return translateNative(text, source, target, ui);
-  if (mode === 'transformers') return translateTransformers(text, source, target, ui);
-  if (mode === 'llm') return translateLlm(text, source, target, ui);
+  if (mode === 'ct2') return translateCT2(text, source, target, ui);
   return translateWeb(text, source, target, ui);
 }
 function fallbackSupported(mode, source, target) {
-  if (mode === 'llm') return false;
-  if (mode === 'native') return !!globalThis.Translator;
-  if (typeof translateTransformers !== 'function') return false;
+  if (mode !== 'ct2' || typeof translateCT2 !== 'function') return false;
   const from = source === 'auto' ? '' : source;
   const to = targetFor(from || 'en', target);
   return (!from || ['en','zh'].includes(from)) && ['en','zh'].includes(to);
 }
-async function translateText(text, source, target, ui, engine = 'web') {
+async function translateText(text, source, target, ui, engine = 'ct2') {
   const mode = selectedEngine(engine);
   // 本地引擎失败绝不回落到在线引擎，保护本地模式零对外请求。
   if (mode !== 'web') return { ...await callEngine(mode, text, source, target, ui), usedEngine: mode };
@@ -37,7 +31,7 @@ async function translateText(text, source, target, ui, engine = 'web') {
   try { return { ...await translateWeb(text, source, target, ui), usedEngine:'web' }; }
   catch (caught) { error = caught; }
   if (!error?.transient || ui.signal.aborted) throw error;
-  for (const candidate of ['native','transformers','ct2']) {
+  for (const candidate of ['ct2']) {
     if (ui.signal.aborted) throw ui.signal.reason || error;
     if (!fallbackSupported(candidate, source, target)) continue;
     try {

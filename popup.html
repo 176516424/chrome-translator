@@ -5,10 +5,8 @@
   <title>随手译</title>
   <link rel="stylesheet" href="shared/theme.css">
   <link rel="stylesheet" href="popup.css">
-  <script defer src="native-engine.js"></script>
+  <script defer src="shared/text.js"></script>
   <script defer src="google-engine.js"></script>
-  <script defer src="llm-engine.js"></script>
-  <script defer src="transformers-engine.js"></script>
   <script defer src="ct2-engine.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="speech.js"></script>
@@ -22,12 +20,12 @@
 <body>
   <header><img src="icon32.png" alt=""><strong>随手译</strong>
     <button id="book" title="打开我的单词本">★ 单词本</button>
-    <select id="mode" aria-label="翻译引擎" disabled><option value="web">Google 在线</option><option value="native">Chrome 本地</option><option value="ct2">离线中英 CPU</option><option value="llm">本地/自定义 AI</option><optgroup label="高级（未就绪）"><option value="transformers">Transformers.js 本地 AI（未就绪：未内置 vendor 运行库）</option></optgroup></select>
+    <select id="mode" aria-label="翻译引擎" disabled><option value="ct2">离线量化中英</option><option value="web">Google 在线</option></select>
     <button id="sidePanel" aria-label="侧边栏" title="在侧边栏打开"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
     <button id="open" aria-label="独立窗口" title="独立窗口"><svg viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m-1-9H4v15h15v-5"/></svg></button>
     <button id="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
   </header>
-  <nav aria-label="功能"><button data-task="translate" aria-pressed="true">翻译</button><button data-task="dictionary" aria-pressed="false">词典</button><button data-task="grammar" aria-pressed="false">句子精读</button><button data-task="proof" aria-pressed="false">英文纠错</button><button data-task="rewrite" aria-pressed="false">英文润色</button></nav>
+  <nav aria-label="功能"><button data-task="translate" aria-pressed="true">翻译</button><button data-task="dictionary" aria-pressed="false">词典</button><button data-task="grammar" aria-pressed="false">句子精读</button><button data-task="writing" aria-pressed="false">英文写作</button></nav>
   <main>
   <form id="form">
     <div class="row" id="dictRow" hidden>
@@ -43,7 +41,7 @@
       <button type="button" id="swap" aria-label="互换语言和文本" title="互换语言和文本"><svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></svg></button>
       <select id="target" aria-label="译文语言"><option value="auto">智能中英</option></select>
     </div>
-    <div class="row" id="writingRow" hidden><small id="capability">本机处理</small><select aria-label="润色风格" id="style"><option value="more-formal">更正式</option><option value="more-casual">更随意</option><option value="shorter">精简</option><option value="longer">扩写</option></select></div>
+    <div class="row" id="writingRow" hidden><small id="capability">本机处理</small><select aria-label="写作模式" id="style"><option value="proof">语法纠错</option><option value="more-formal">润色 · 更正式</option><option value="more-casual">润色 · 更随意</option><option value="shorter">润色 · 精简</option><option value="longer">润色 · 扩写</option><option value="hk-english">润色 · 港式英语</option></select></div>
     <section>
       <textarea id="input" autofocus dir="auto" spellcheck="false" aria-label="原文" placeholder="输入或粘贴文字…"></textarea>
       <div id="prefixList" role="listbox" aria-label="联想词" hidden></div>

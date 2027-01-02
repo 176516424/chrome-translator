@@ -36,3 +36,30 @@ def words(data):
         near = process.extract(key, list(engine.words), scorer=fuzz.ratio, limit=6, score_cutoff=75)
         options.extend(w for w, _, _ in near if w != key)
     return {'lemma': lemma, 'suggestions': list(dict.fromkeys(options))[:8], 'split': split}
+
+
+def proofread(data):
+    text = data.get('text')
+    if not isinstance(text, str) or not 0 < len(text) <= 4000:
+        return {'error': '请输入不超过 4000 字符的英文文本。'}
+    from symspellpy import Verbosity
+    engine = spelling()
+    corrections = []
+    for match in re.finditer(r'[A-Za-z]+', text):
+        word = match.group(0)
+        if len(word) < 3 or len(word) > 32 or word.isupper():
+            continue
+        start, end = match.start(), match.end()
+        if word[0].isupper() and start > 0 and not re.search(r'[.!?]\s*$', text[:start]):
+            continue
+        lower = word.lower()
+        if lower in engine.words:
+            continue
+        hits = engine.lookup(lower, Verbosity.TOP, max_edit_distance=1 if len(lower) < 5 else 2)
+        if hits and hits[0].term != lower:
+            term = hits[0].term
+            fixed = term.capitalize() if word[0].isupper() else term
+            corrections.append({'startIndex': start, 'endIndex': end, 'correction': fixed})
+            if len(corrections) >= 30:
+                break
+    return {'ok': True, 'corrections': corrections}

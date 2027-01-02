@@ -53,7 +53,7 @@ async function appendJournal(dir, entry, id) {
   const existing = await file.text();
   if (existing.split(/\r?\n/).some(line => line === tag || (entry.unique && line.startsWith(marker)))) return false;
   const title = [entry.time && entry.clock, entry.pair,
-    entry.showEngine && (entry.engine === 'web' ? 'Google 网页翻译' : entry.engine === 'ct2' ? 'CTranslate2 离线中英' : entry.engine === 'transformers' ? 'Transformers.js 本地 AI' : entry.engine === 'llm' ? '本地/自定义 AI' : 'Chrome 本地翻译')].filter(Boolean).join(' | ');
+    entry.showEngine && (entry.engine === 'web' ? 'Google 网页翻译' : 'CTranslate2 量化中英')].filter(Boolean).join(' | ');
   const prefix = file.size ? '\n\n' : `# 翻译记录 · ${day}\n\n`;
   const content = `${prefix}## ${title.replace(/[\r\n<>]/g,' ')}\n\n**原文**\n\n${journalBlock(text)}\n\n**译文**\n\n${journalBlock(result)}\n\n${tag}\n\n---\n`;
   const stream = await handle.createWritable({ keepExistingData:true, mode:'exclusive' });

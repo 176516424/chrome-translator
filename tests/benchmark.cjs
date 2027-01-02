@@ -8,6 +8,8 @@ const { performance } = require('node:perf_hooks');
 
 const root = path.resolve(__dirname, '..');
 const asJson = process.argv.includes('--json');
+const compareMode = process.argv.includes('--compare');
+const modelArg = (process.argv.find(a => a.startsWith('--model=')) || '--model=auto').slice('--model='.length);
 
 function loadGrammar() {
   const ctx = vm.createContext({ URL, URLSearchParams, Intl, Map, Set, RegExp, Math, Array, Object, String, Number, Boolean });
@@ -129,7 +131,7 @@ function hasRepeatLoop(text) {
   return false;
 }
 
-async function runTranslationBenchmark() {
+async function runTranslationBenchmark(requestedModel = 'auto') {
   const launch = path.join(root, 'native-host', 'launch.cmd');
   if (!fs.existsSync(launch)) return { skipped: true, reason: 'native-host/launch.cmd missing' };
 
@@ -162,16 +164,18 @@ async function runTranslationBenchmark() {
   });
 
   const results = [];
+  let activeModel = requestedModel;
   try {
     for (const c of translationCases) {
       const t0 = performance.now();
-      const reply = await send({ pair: c.pair, text: c.src });
+      const reply = await send({ pair: c.pair, text: c.src, model: requestedModel });
       const ms = performance.now() - t0;
+      if (reply.model) activeModel = reply.model;
       const hyp = reply.result || '';
       const score = chrF(hyp, c.ref);
       const hitTerms = c.terms.filter(term => hyp.toLowerCase().includes(term.toLowerCase())).length;
       const ratio = hyp.length / Math.max(1, c.src.length);
-      const degenerate = Boolean(reply.error) || hasRepeatLoop(hyp) || ratio < 0.15 || ratio > 6.0;
+      const degenerate = Boolean(reply.error) || hyp.includes('<unk>') || hasRepeatLoop(hyp) || ratio < 0.15 || ratio > 6.0;
       results.push({ ...c, hyp, ms, score, termHit: hitTerms / c.terms.length, degenerate });
     }
   } finally {
@@ -181,6 +185,7 @@ async function runTranslationBenchmark() {
 
   const avg = arr => arr.reduce((a, b) => a + b, 0) / (arr.length || 1);
   return {
+    model: activeModel,
     count: results.length,
     avgChrF: Number((avg(results.map(r => r.score)) * 100).toFixed(1)),
     termHitRate: Number((avg(results.map(r => r.termHit)) * 100).toFixed(1)),
@@ -241,9 +246,54 @@ function runGrammarBenchmark() {
   };
 }
 
+async function listCt2Models() {
+  const launch = path.join(root, 'native-host', 'launch.cmd');
+  if (!fs.existsSync(launch)) return [];
+  const child = spawn('cmd.exe', ['/d', '/c', 'native-host\\launch.cmd'], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+  return new Promise((resolve) => {
+    let buffer = Buffer.alloc(0);
+    const timer = setTimeout(() => { child.kill(); resolve([]); }, 10000);
+    child.stdout.on('data', chunk => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (buffer.length < 4) return;
+      const size = buffer.readUInt32LE(0);
+      if (buffer.length < 4 + size) return;
+      clearTimeout(timer);
+      const reply = JSON.parse(buffer.subarray(4, 4 + size).toString('utf8'));
+      child.stdin.end();
+      child.kill();
+      resolve(Array.isArray(reply.ct2_models) ? reply.ct2_models : []);
+    });
+    const raw = Buffer.from(JSON.stringify({ action: 'health' }), 'utf8');
+    const hdr = Buffer.alloc(4);
+    hdr.writeUInt32LE(raw.length);
+    child.stdin.write(Buffer.concat([hdr, raw]));
+  });
+}
+
 (async () => {
   const grammar = runGrammarBenchmark();
-  const translation = await runTranslationBenchmark();
+  if (compareMode) {
+    const models = await listCt2Models();
+    const comparisons = [];
+    for (const m of models) comparisons.push(await runTranslationBenchmark(m));
+    if (asJson) {
+      console.log(JSON.stringify({ grammar, comparisons }, null, 2));
+      return;
+    }
+    console.log('=== Grammar Benchmark ===');
+    console.log(`cases=${grammar.count} parseRate=${grammar.parseRate}% typeAcc=${grammar.typeAccuracy}% tenseVoiceAcc=${grammar.tenseVoiceAccuracy}% coreRate=${grammar.coreRate}% phraseHit=${grammar.phraseHitRate}% time=${grammar.elapsedMs}ms`);
+    console.log('=== Translation Model Comparison (CT2 INT8) ===');
+    if (!comparisons.length) {
+      console.log('No CT2 models installed.');
+    } else {
+      for (const t of comparisons) {
+        console.log(`model=${t.model} avgChrF=${t.avgChrF}% termHit=${t.termHitRate}% degenerate=${t.degenerateCount} coldStart=${t.coldStartMs}ms avgLatency=${t.avgLatencyMs}ms`);
+      }
+    }
+    return;
+  }
+  const translation = await runTranslationBenchmark(modelArg);
   const report = { grammar, translation };
   if (asJson) {
     console.log(JSON.stringify(report, null, 2));
@@ -257,7 +307,7 @@ function runGrammarBenchmark() {
       console.log(`  [${f.group}] "${f.text}" -> ${f.gotPattern} (type=${f.gotType}/${f.wantType}, tv=${f.gotTV} vs ${f.wantTV})`);
     }
   }
-  console.log('=== Translation Benchmark (CT2) ===');
+  console.log(`=== Translation Benchmark (CT2: ${translation.model || modelArg}) ===`);
   if (translation.skipped) {
     console.log('skipped:', translation.reason);
   } else {

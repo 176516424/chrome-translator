@@ -12,6 +12,7 @@ function refreshFavorite() {
 }
 window.addEventListener('focus',refreshFavorite);
 let workMode = 'translate', probe = 0;
+const writingAction = () => $('style').value === 'proof' ? 'proof' : 'rewrite';
 const taskButtons = document.querySelectorAll('[data-task]');
 async function switchTask(mode) {
   if (active) return;
@@ -19,7 +20,8 @@ async function switchTask(mode) {
   const dictionary = mode==='dictionary';
   const grammar=mode==='grammar';
   document.body.classList.toggle('grammar',grammar);
-  const writing = mode==='proof' || mode==='rewrite';
+  const writing = mode==='writing';
+  const action = writingAction();
   const id = ++probe;
   for (const button of taskButtons) button.setAttribute('aria-pressed',String(button.dataset.task === mode));
   document.body.classList.toggle('writing',writing);
@@ -29,8 +31,8 @@ async function switchTask(mode) {
   $('smartLabel').hidden = mode!=='translate';
   $('submitKey').textContent = dictionary ? 'Enter ↵' : 'Ctrl ↵';
   $('writingRow').hidden = !writing;
-  $('style').hidden = mode !== 'rewrite';
-  $('submitLabel').textContent = dictionary ? '离线查词' : writing ? mode === 'proof' ? '检查英文' : '润色英文' : '翻译';
+  $('style').hidden = !writing;
+  $('submitLabel').textContent = dictionary ? '离线查词' : writing ? action === 'proof' ? '检查英文' : '润色英文' : '翻译';
   input.placeholder = dictionary ? '英文单词、短语或中文释义…' : writing ? '输入英文句子…' : '输入或粘贴文字…';
   if (grammar) {
     $('submitLabel').textContent='分析英文句子';
@@ -43,11 +45,21 @@ async function switchTask(mode) {
   if (grammar && input.value.trim()) form.requestSubmit();
   if (!writing) return;
   $('capability').textContent = '检查本机支持情况…';
+  if (typeof checkWritingLocal === 'function') {
+    try {
+      if (await checkWritingLocal()) {
+        if (id === probe) $('capability').textContent = '本机 Q4 量化模型就绪（免下载）';
+        return;
+      }
+    } catch {}
+  }
   try {
-    const state = await writingState(writingSpec(mode,$('style').value));
-    if (id === probe) $('capability').textContent = {available:'本机模型就绪',downloadable:'首次需下载模型',downloading:'本机模型下载中'}[state];
-  } catch (error) {
-    if (id === probe) $('capability').textContent = error.message;
+    const state = await writingState(writingSpec(action,$('style').value));
+    if (id === probe) $('capability').textContent = {available:'Chrome 模型就绪',downloadable:'首次需下载 Chrome 模型',downloading:'Chrome 模型下载中'}[state];
+  } catch {
+    if (id === probe) $('capability').textContent = action === 'proof'
+      ? '离线基础纠错就绪（免下载）'
+      : '当前 Chrome 未开放润色，可切至「语法纠错」';
   }
 }
 for (const button of taskButtons) button.onclick = () => switchTask(button.dataset.task);
@@ -68,11 +80,11 @@ $('manualTranslate').onclick=()=>{
   $('submitLabel').textContent='翻译';
   status(engine==='web'?'点击翻译后将发送原文至 Google。':'点击翻译后使用本地引擎。');
 };
-$('style').onchange = () => switchTask('rewrite');
+$('style').onchange = () => switchTask('writing');
 function showSuggestions(record) {
   const area = $('suggestions');
   area.replaceChildren();
-  const writing = ['proof','rewrite'].includes(workMode) && !!record;
+  const writing = workMode === 'writing' && !!record;
   $('writingActions').hidden = !writing;
   area.hidden = !writing || !record.changes.length;
   if (!writing) return;
@@ -113,7 +125,7 @@ $('useTranslation').onclick = () => {
   switchTask('translate');
   status('已带入建议，点击翻译后才会提交。');
 };
-let engine = 'web';
+let engine = 'ct2';
 $('settings').onclick = () => chrome.runtime.openOptionsPage();
 function setEngine(value) {
   engine = selectedEngine(value);
@@ -271,7 +283,7 @@ function changed() {
   if (workMode !== 'translate') return status('仅在本机处理，不写入翻译记录。');
   $('submitLabel').textContent=preferDictionary()?'离线查词':'翻译';
   if (preferDictionary()) return status('短词优先查本地词库，未命中不会联网。');
-  status(engine === 'web' ? '提交时将发送原文至 Google。' : engine === 'ct2' ? '本机离线中英 · CTranslate2 CPU' : engine === 'llm' ? '本地/自定义 AI（Ollama / OpenAI 兼容接口）。' : engine === 'transformers' ? 'Transformers.js 本地 AI（高级·未就绪）：未内置 vendor 运行库，需运行 node scripts/provision-transformers.mjs 补齐。' : target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
+  status(engine === 'web' ? '提交时将发送原文至 Google。' : '本机离线量化中英 · CTranslate2 INT8（免下载）');
   save();
 }
 function preferences() {
@@ -397,28 +409,45 @@ const errors = {
   InvalidStateError:'模型会话不可用，请重试。',
   NotReadableError:'模型加载失败，请检查可用空间后重试。'
 };
-function releaseModels() {
-  for (const model of models.values()) model.destroy();
-  models.clear();
-  if (typeof releaseTransformersModel === 'function') releaseTransformersModel();
-}
-window.addEventListener('pagehide', releaseModels);
 async function readGrammar(text,signal) {
   const sentences=readingSentences(text);
   const keys=[...new Set(text.toLowerCase().match(/[a-z]+(?:[-’'][a-z]+)*/g)||[])];
-  const [index,{keepContext}]=await Promise.all([grammarIndex(keys).catch(()=>new Map()),chrome.storage.local.get({keepContext:false})]);
+  const [index,{keepContext},onnxList]=await Promise.all([
+    grammarIndex(keys).catch(()=>new Map()),
+    chrome.storage.local.get({keepContext:false}),
+    typeof analyzeSyntaxLocal==='function'
+      ? Promise.all(sentences.map(s=>analyzeSyntaxLocal(s,signal).catch(()=>null)))
+      : Promise.resolve(sentences.map(()=>null)),
+  ]);
   signal.throwIfAborted();
-  for (const sentence of sentences) checkReadingSentence(sentence,index);
+  checkReadingSentences(sentences,index);
   const version=readingVersion;
-  const colors={主语:'#3b82f6',谓语:'#ef4444',宾语:'#16a34a',间接宾语:'#059669',状语:'#a855f7',表语:'#f59e0b',宾补:'#d97706',介词短语:'#0d9488'};
+  const usedOnnx=onnxList.some(Boolean);
+  const colors={主语:'#3b82f6',谓语:'#ef4444',宾语:'#16a34a',间接宾语:'#059669',状语:'#a855f7',表语:'#f59e0b',宾补:'#d97706',介词短语:'#0d9488',独立语:'#64748b'};
   const info=document.createElement('div');
   info.className='wordInfo';info.textContent='点击单词查看原形、释义与收藏。';
   output.replaceChildren(info);
+  const canTranslate=typeof translateCT2==='function' && typeof globalThis.chrome?.runtime?.connectNative==='function';
+  const transTasks=[];
   let selected;
-  for (const sentence of sentences) {
-    const analysis=analyzeEnglish(sentence,index);
+  for (const [sentIdx,sentence] of sentences.entries()) {
+    const analysis=analyzeEnglish(sentence,index,onnxList[sentIdx]);
     const {tokens,pattern,clause}=analysis;
     const heading=document.createElement('b');heading.textContent=(clause?'主句 · ':'')+pattern;output.append(heading);
+    if (canTranslate) {
+      const transEl=document.createElement('div');
+      transEl.className='grammarTrans';
+      transEl.textContent='离线译文生成中…';
+      output.append(transEl);
+      const chunks=typeof grammarChunks==='function'?grammarChunks(analysis):[];
+      let chunkBox=null;
+      if (chunks.length>=2) {
+        chunkBox=document.createElement('div');
+        chunkBox.className='grammarChunks';
+        output.append(chunkBox);
+      }
+      transTasks.push({sentence,transEl,chunks,chunkBox});
+    }
     function explain(part,title) {
       const details=document.createElement('details');
       details.className='grammarNote';
@@ -483,8 +512,38 @@ async function readGrammar(text,signal) {
       };
     }
   }
-  $('pair').textContent=`精读 · ${sentences.length} 句 · 规则推测`;
-  status('点击时态查看中文解释。复杂句和多义词请核对。');
+  $('pair').textContent=`精读 · ${sentences.length} 句 · ${usedOnnx?'ONNX INT8 + 规则':'本地规则'}`;
+  status('点击单词查释义与收藏；点击时态看中文解释。');
+  if (transTasks.length) {
+    const silentUI={signal,status(){},render(){},append(){}};
+    (async()=>{
+      for (const task of transTasks) {
+        if (version!==readingVersion || signal.aborted) return;
+        try {
+          const full=await translateCT2(task.sentence,'en','zh',silentUI);
+          if (version!==readingVersion || signal.aborted) return;
+          task.transEl.textContent=`译文：${full.result}`;
+        } catch {
+          if (version===readingVersion) task.transEl.remove();
+          continue;
+        }
+        if (task.chunkBox) {
+          for (const chunk of task.chunks) {
+            if (version!==readingVersion || signal.aborted) return;
+            try {
+              const part=await translateCT2(chunk.text,'en','zh',silentUI);
+              if (version!==readingVersion || signal.aborted) return;
+              const row=document.createElement('div');
+              row.className='grammarChunk';
+              const tag=document.createElement('b');tag.textContent=`[${chunk.label}]`;
+              row.append(tag,`${chunk.text} → ${part.result}`);
+              task.chunkBox.append(row);
+            } catch { /* Skip chunk translation failure cleanly. */ }
+          }
+        }
+      }
+    })();
+  }
 }
 $('cancel').onclick = () => active?.abort();
 form.onsubmit = async event => {
@@ -518,11 +577,15 @@ form.onsubmit = async event => {
       status(record ? '收藏时仅保存首条释义的首行（最多 240 字符）。' : '未命中。可点击「带入翻译」后手动提交。');
       return;
     }
-    if (workMode !== 'translate') {
-      const record = await writeEnglish(input.value,workMode,$('style').value,{signal,status,confirm:confirmDownload});
+    if (workMode === 'writing') {
+      const record = await writeEnglish(input.value,writingAction(),$('style').value,{signal,status,confirm:confirmDownload});
       signal.throwIfAborted();
       render(record);
-      status(record.result === input.value ? '未发现需要修改的内容。' : '建议仅供参考，请确认原意。');
+      status(record.localModel
+        ? (record.result === input.value ? '本机 Q4 模型检查未发现需要修改的内容。' : '本机 Q4 量化模型生成完成，请核对原意。')
+        : record.offline
+          ? (record.changes.length ? '本机离线检查完成（规则 + 拼写），可逐条采纳。' : '本机离线检查未发现明显拼写或基础语法问题。')
+          : (record.result === input.value ? '未发现需要修改的内容。' : '建议仅供参考，请确认原意。'));
       return;
     }
     const record = await translateText(input.value, source.value, target.value, {
@@ -548,7 +611,6 @@ form.onsubmit = async event => {
     }
   } catch (error) {
     render(null);
-    if (signal.aborted || error.name === 'InvalidStateError') releaseModels();
     if (!signal.aborted && workMode==='dictionary') $('manualTranslate').hidden=false;
     status(signal.aborted ? '已取消' : ['dictionary','grammar'].includes(workMode) ? error.message : workMode !== 'translate' ? `写作助手：${error.message}` : errors[error.name] || error.message, !signal.aborted);
   } finally {
@@ -603,17 +665,13 @@ async function init() {
     target.value = prefs.target || 'auto';
     remember = keep ?? !!draft;
     input.value = draft?.text || '';
-    render(draft?.source === source.value && draft?.target === target.value && (draft?.engine || 'native') === engine ? draft.last : null);
+    render(draft?.source === source.value && draft?.target === target.value && selectedEngine(draft?.engine) === engine ? draft.last : null);
     if (preferDictionary()) { $('submitLabel').textContent='离线查词'; status('短词优先查本地词库，未命中不会联网。'); }
     else if (engine === 'web') status('网页翻译：提交时将发送原文至 Google。');
-    else if (engine === 'ct2') status('本机离线中英 · 首次使用请按设置页说明注册。');
-    else if (engine === 'llm') status('本地/自定义 AI（Ollama / OpenAI 兼容接口）。');
-    else if (engine === 'transformers') status('Transformers.js 本地 AI（高级·未就绪）：未内置 vendor 运行库，需运行 node scripts/provision-transformers.mjs 补齐。');
-    else if (!globalThis.Translator) status('当前环境不支持翻译，请检查 Chrome 版本和策略。', true);
-    else status(target.value === 'auto' ? hint : '首次翻译可能需要下载语言模型。');
+    else status('本机离线量化中英 · CTranslate2 INT8（免下载）');
   } catch {
-    setEngine('native');
-    status('无法读取设置，已临时使用本地翻译。', true);
+    setEngine('ct2');
+    status('无法读取设置，已临时使用本机离线量化翻译。', true);
   }
   finally { controls(false); input.focus(); }
 }

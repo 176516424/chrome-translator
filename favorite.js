@@ -3,12 +3,21 @@ async function bookRequest(action,data={}) {
   if (!reply || reply.error) throw new Error(reply?.error || '单词本暂不可用。');
   return reply;
 }
+function canFavoriteWord(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || /[\r\n]/.test(trimmed)) return false;
+  if (/[.!?。！？;；:：,，]/.test(trimmed)) return false;
+  if (/\p{Script=Han}/u.test(trimmed)) return Array.from(trimmed).length <= 8;
+  if (trimmed.length > 48) return false;
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  return words.length >= 1 && words.length <= 4;
+}
 function bindFavorite(button,text,record,notify) {
   const token = Symbol();
   button.bookToken = token;
   button.hidden = true;
   button.onclick = null;
-  if (!record?.result?.trim() || !text.trim()) return;
+  if (!record?.result?.trim() || !text.trim() || (!record.allowSentence && !canFavoriteWord(text))) return;
   const item = {text,from:record.from,to:record.to,result:record.brief || record.result};
   if (record.contextPOS) item.contextPOS=record.contextPOS;
   if (record.context) item.context=record.context;

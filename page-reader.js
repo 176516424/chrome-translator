@@ -99,16 +99,14 @@
     const {signal}=ui;
     signal.throwIfAborted();
     let result;
-    if (prefs.engine==='web' || prefs.engine==='ct2' || prefs.engine==='llm') {
-      const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-      const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
-      signal.addEventListener('abort',abort,{once:true});
-      try {
-        const reply=await send({type:prefs.engine==='ct2'?'selection-ct2':prefs.engine==='llm'?'selection-llm':'selection-web',page:true,text,requestId,source:prefs.source,target:prefs.target});
-        if (!reply?.record) throw new Error(reply?.error || '网页翻译失败。');
-        result=reply.record.result;
-      } finally {signal.removeEventListener('abort',abort);}
-    } else result=(await translateNative(text,prefs.source,prefs.target,ui)).result;
+    const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
+    signal.addEventListener('abort',abort,{once:true});
+    try {
+      const reply=await send({type:prefs.engine==='web'?'selection-web':'selection-ct2',page:true,text,requestId,source:prefs.source,target:prefs.target});
+      if (!reply?.record) throw new Error(reply?.error || '网页翻译失败。');
+      result=reply.record.result;
+    } finally {signal.removeEventListener('abort',abort);}
     signal.throwIfAborted();
     if (cache.size>=200) cache.delete(cache.keys().next().value);
     cache.set(key,result);
@@ -147,15 +145,9 @@
     options.forEach(el=>el.setAttribute('aria-pressed',String(el.textContent===mode)));
     button('关闭',close);
     const note=control('small',`${rows.length} 段 · ${chars} 字符${limited?' · 已限制范围':''}。`+
-      (prefs.engine==='web'?'开始会将正文分段发送至 Google。':prefs.engine==='ct2'?'使用本机离线中英模型。':prefs.engine==='llm'?'使用已配置的本地/自定义 AI 接口。':'仅使用 Chrome 本地翻译。'));
+      (prefs.engine==='web'?'开始会将正文分段发送至 Google。':'使用本机离线量化中英模型（免下载）。'));
     note.setAttribute('role','status');
-    const ui={signal,status:s=>note.textContent=s,append(){},render(){},confirm(name,create){
-      note.textContent=`${name}需要下载模型`;
-      return new Promise((resolve,reject)=>{
-        signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
-        const download=button('下载并继续',()=>{download.remove();try {resolve(create());}catch(error){reject(error);}});
-      });
-    }};
+    const ui={signal,status:s=>note.textContent=s,append(){},render(){}};
     const start=button(prefs.engine==='web'?'发送至 Google 并翻译':'开始本地翻译',async()=>{
       start.disabled=true;
       const rowMap=new Map(rows.map(r=>[r.el,r]));

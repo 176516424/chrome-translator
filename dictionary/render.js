@@ -18,7 +18,7 @@ function renderDefinition(el,record,choose,tools) {
   const pattern=/(\/[^/\n]{1,100}\/|\b(?:noun|verb|adjective|adverb|preposition|pronoun|conjunction|interjection)\b|\b(?:n|v|adj|adv|prep|pron)\.)/gi;
   lines.forEach((line,i)=>{
     if(i) el.append('\n');
-    if(/^\s*[◆◇►]/u.test(line)) {
+    if(/^\s*[◆◇►♦]/u.test(line)) {
       const sample=document.createElement('span');
       sample.style.cssText='font-size:.93em;opacity:.86;font-style:italic';
       sample.textContent=line;
@@ -36,7 +36,7 @@ function renderDefinition(el,record,choose,tools) {
 }
 
 function exampleParts(line,next='') {
-  const marker=/^\s*(?:[◆◇►•▶]|e\.g\.|例句[：:])/i;
+  const marker=/^\s*(?:[◆◇►•▶♦]|e\.g\.|例句[：:])/i;
   if (!marker.test(line)) return;
   const body=line.replace(marker,'').trim();
   if (!/[a-z]/i.test(body)) return;
