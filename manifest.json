@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "随手译",
-  "version": "4.11.0",
+  "version": "4.12.0",
   "commands": {
     "translate-selection": { "suggested_key": { "default": "Alt+T" }, "description": "翻译网页选中文字" }
   },
