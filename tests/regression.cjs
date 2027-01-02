@@ -223,6 +223,13 @@ test('grammar: adverbial, compound, zero-that, questions, core and phrases',()=>
   const ph=analyzeEnglish('The service depends on a valid certificate in order to verify requests.');
   assert.deepEqual([...ph.phrases.map(p=>p.phrase)],['depend on','in order to']);
 });
+test('grammar eval: fixture corpus passes',()=>{
+  const {grammarEvalCases,evaluateGrammarEval}=require('./grammar-eval.cjs');
+  const {analyzeEnglish}=environment(['dictionary/database.js','shared/grammar.js']);
+  assert(grammarEvalCases.length>=60,`corpus too small: ${grammarEvalCases.length}`);
+  const report=evaluateGrammarEval(text=>analyzeEnglish(text,new Map()),grammarEvalCases);
+  assert.equal(report.failed,0,report.failures.map(f=>`[${f.group}] "${f.text}" -> ${f.gotPattern} (${f.gotType}/${f.wantType}, ${f.gotTV})`).join('\n'));
+});
 test('grammar: classify without a dictionary, preserve multiple dictionary labels',()=>{
   const ctx=environment(['dictionary/database.js','shared/grammar.js']);
   assert.equal(ctx.classifyEntry({...sample,text:'sends'}).lemma,'send');
