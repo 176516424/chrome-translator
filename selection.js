@@ -75,7 +75,6 @@ function selectionTitle(prefs, proof) {
     const web = prefs.engine === 'web';
     const host = document.createElement('div');
     panel = host;
-    host.style.cssText = 'all:initial!important;position:fixed!important;z-index:2147483647!important;display:block!important;';
     const shadow = host.attachShadow({mode:'closed'});
     const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
     function node(tag, label = '', parent = shadow) {
@@ -84,6 +83,12 @@ function selectionTitle(prefs, proof) {
       parent.append(el);
       return el;
     }
+    const hostStyle = node('style');
+    const placeHost = (left, top) => {
+      hostStyle.textContent = ':host{all:initial!important;position:fixed!important;z-index:2147483647!important;display:block!important' +
+        (left === undefined ? '' : `;left:${left}px!important;top:${top}px!important`) + '}';
+    };
+    placeHost();
     node('style', `section{font:14px/1.55 system-ui,sans-serif;direction:ltr;text-align:left;color:${dark?'#edf2ff':'#1b2944'};background:${dark?'#202a3a':'#fff'};border:1px solid #889bc477;box-shadow:0 5px 24px #0b1b4440;border-radius:13px;padding:5px;max-width:calc(100vw - 42px);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
       section.card{padding:12px;width:330px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}button{font:inherit;cursor:pointer;color:white;background:#3956c8;border:none;border-radius:8px;padding:4px 10px}button:disabled{opacity:.5}p{margin:9px 0;white-space:pre-wrap;max-height:16vh;overflow:auto;opacity:.75}article{white-space:pre-wrap;font-size:16px;margin:10px 0;max-height:29vh;overflow:auto}small{font-size:12px}`);
     node('style',`section.card{padding:16px;border-radius:16px;box-shadow:0 12px 40px #0f172a26}header{justify-content:flex-start}header b{margin-right:auto}button{background:#2563eb;font-size:13px;padding:6px 10px}header button{background:transparent;color:inherit;border:1px solid #94a3b866}button[aria-pressed=true]{background:#1d4ed8;color:white}article{border-top:1px solid #94a3b855;padding:12px 0;font-size:17px}footer{margin-top:8px}small{overflow-wrap:anywhere}button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}`);
@@ -97,8 +102,7 @@ function selectionTitle(prefs, proof) {
       if (!pinned && (rect.bottom < 0 || rect.top > innerHeight)) return close();
       const {width,height} = box.getBoundingClientRect();
       const y = pinned ? rect.top : rect.bottom + height + 10 < innerHeight ? rect.bottom + 7 : rect.top - height - 7;
-      host.style.setProperty('left',`${Math.max(6,Math.min(rect.left,innerWidth-width-8))}px`,'important');
-      host.style.setProperty('top',`${Math.max(6,Math.min(y,innerHeight-height-8))}px`,'important');
+      placeHost(Math.max(6,Math.min(rect.left,innerWidth-width-8)),Math.max(6,Math.min(y,innerHeight-height-8)));
     };
     reposition = place;
     const observer = new ResizeObserver(place);
@@ -325,13 +329,14 @@ function selectionTitle(prefs, proof) {
   function reflow() { if (reposition) requestAnimationFrame(reposition); }
   window.addEventListener('scroll',reflow,true);
   window.addEventListener('resize',reflow);
-  const markName='sui-'+crypto.getRandomValues(new Uint32Array(1))[0];
+  const [markName,studyMarkName]=Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>'h'+n.toString(36));
   let markStyle,markVersion=0;
   function clearMarks() {
     markVersion++;
     CSS.highlights?.delete(markName);
-    CSS.highlights?.delete(markName+'-study');
+    CSS.highlights?.delete(studyMarkName);
     markStyle?.remove();
+    markStyle=null;
   }
   async function refreshMarks() {
     clearMarks();
@@ -360,10 +365,10 @@ function selectionTitle(prefs, proof) {
     if (!marks.size && !blue.size) return;
     markStyle=document.createElement('style');
     markStyle.textContent=`::highlight(${markName}){background-color:#fbbf2466;text-decoration:underline #d97706}
-      ::highlight(${markName}-study){background-color:#60a5fa55;text-decoration:underline #2563eb}`;
+      ::highlight(${studyMarkName}){background-color:#60a5fa55;text-decoration:underline #2563eb}`;
     document.documentElement.append(markStyle);
     CSS.highlights.set(markName,marks);
-    CSS.highlights.set(markName+'-study',blue);
+    CSS.highlights.set(studyMarkName,blue);
   }
   refreshMarks();
   window.addEventListener('focus',refreshMarks);
