@@ -9,7 +9,7 @@ applyTheme();
 
 function selectedEngine(value) {
   if (value === 'minidict' || value === 'ct2') return 'ct2';
-  return value === 'native' || value === 'transformers' ? value : 'web';
+  return value === 'native' || value === 'transformers' || value === 'llm' ? value : 'web';
 }
 
 const fallbackEngineLabels = { native:'浏览器原生翻译', transformers:'Transformers.js', ct2:'CTranslate2' };
@@ -18,9 +18,11 @@ function callEngine(mode, text, source, target, ui) {
   if (mode === 'ct2') return translateCT2(text,source,target,ui);
   if (mode === 'native') return translateNative(text, source, target, ui);
   if (mode === 'transformers') return translateTransformers(text, source, target, ui);
+  if (mode === 'llm') return translateLlm(text, source, target, ui);
   return translateWeb(text, source, target, ui);
 }
 function fallbackSupported(mode, source, target) {
+  if (mode === 'llm') return false;
   if (mode === 'native') return !!globalThis.Translator;
   if (typeof translateTransformers !== 'function') return false;
   const from = source === 'auto' ? '' : source;

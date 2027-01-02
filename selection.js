@@ -1,3 +1,12 @@
+function selectionTitle(prefs, proof) {
+  if (proof) return '英文纠错 · 本地';
+  if (prefs.engine === 'web') return '随手译 · Google 网页翻译';
+  if (prefs.engine === 'llm') {
+    return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\b/i.test(prefs.llmEndpoint || '')
+      ? '随手译 · 本地/自定义 AI' : '随手译 · 云端 AI';
+  }
+  return '随手译 · 本地翻译';
+}
 (() => {
   if (globalThis.__suiSelection) return;
   globalThis.__suiSelection = true;
@@ -140,11 +149,11 @@
           const label=`${index+1} / ${parts.length}`;
           const target=rows[index].translation;
           note.textContent=`翻译中 · ${label}`;
-          if (web || prefs.engine === 'ct2') {
+          if (web || prefs.engine === 'ct2' || prefs.engine === 'llm') {
             const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
             const abort=()=>send({type:'selection-cancel',requestId}).catch(()=>{});
             signal.addEventListener('abort',abort,{once:true});
-            const reply=await send({type:web?'selection-web':'selection-ct2',reading:true,text:part,requestId})
+            const reply=await send({type:web?'selection-web':prefs.engine==='ct2'?'selection-ct2':'selection-llm',reading:true,text:part,requestId})
               .finally(()=>signal.removeEventListener('abort',abort));
             if (!reply?.record) throw new Error(reply?.error || '翻译失败。');
             target.textContent=reply.record.result;
@@ -176,7 +185,7 @@
       box.replaceChildren();
       box.className = 'card';
       const header = node('header','',box);
-      const title = node('b',proof ? '英文纠错 · 本地' : web ? '随手译 · Google 网页翻译' : '随手译 · 本地翻译',header);
+      const title = node('b',selectionTitle(prefs,proof),header);
       if (dictionary) title.textContent='离线词典';
       const pin = button(header,'固定',() => {
         pinned = !pinned;
@@ -210,11 +219,11 @@
             return;
           }
           record=reply.record;
-        } else if ((web || prefs.engine === 'ct2') && !proof) {
+        } else if ((web || prefs.engine === 'ct2' || prefs.engine === 'llm') && !proof) {
           const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
           const abort = () => send({type:'selection-cancel',requestId}).catch(() => {});
           signal.addEventListener('abort',abort,{once:true});
-          const response = await send({type:web?'selection-web':'selection-ct2',text,instant,requestId})
+          const response = await send({type:web?'selection-web':prefs.engine==='ct2'?'selection-ct2':'selection-llm',text,instant,requestId})
             .finally(() => signal.removeEventListener('abort',abort));
           if (!response?.record) throw new Error(response?.error || '翻译失败，请稍后再试。');
           record = response.record;

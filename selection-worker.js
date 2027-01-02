@@ -10,11 +10,18 @@ async function selectionConfig(url) {
   if (!prefs.selection || !['https:','http:'].includes(page.protocol) || excluded(page.hostname,prefs.exclusions)) return null;
   const origin = `${page.protocol}//${page.hostname}/*`;
   const granted = (await chrome.permissions.getAll()).origins.includes(origin);
-  const local = excluded(page.hostname,prefs.localSites) || prefs.engine !== 'web';
+  const isLocalLlm = prefs.engine === 'llm' && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\b/i.test(prefs.llmEndpoint || '');
+  const siteLocalOnly = excluded(page.hostname, prefs.localSites);
+  const local = siteLocalOnly || prefs.engine !== 'web';
   delete prefs.localSites;
   delete prefs.exclusions;
   if (prefs.doubleLookup) prefs.instant=false;
-  return { ...prefs, engine:['ct2','minidict'].includes(prefs.engine) ? 'ct2' : local ? 'native' : 'web', granted };
+  const resolvedEngine = ['ct2','minidict'].includes(prefs.engine)
+    ? 'ct2'
+    : prefs.engine === 'llm'
+      ? (!siteLocalOnly || isLocalLlm ? 'llm' : 'native')
+      : local ? 'native' : 'web';
+  return { ...prefs, engine:resolvedEngine, granted };
 }
 async function syncSelection() {
   const prefs = await chrome.storage.local.get(selectionDefaults);
@@ -27,7 +34,7 @@ async function syncSelection() {
     else await chrome.scripting.registerContentScripts(scripts);
   } else if (old) await chrome.scripting.unregisterContentScripts({ids:[scriptId]});
   await chrome.contextMenus.removeAll();
-  if (prefs.selection && prefs.menu) chrome.contextMenus.create({ id:menuId, title:`随手译 · ${prefs.engine === 'web' ? 'Google 翻译（限定站点使用本地）' : '本地翻译'}`,
+  if (prefs.selection && prefs.menu) chrome.contextMenus.create({ id:menuId, title:`随手译 · ${prefs.engine === 'web' ? 'Google 翻译（限定站点使用本地）' : prefs.engine === 'llm' ? '本地/自定义 AI' : '本地翻译'}`,
     contexts:['selection'], documentUrlPatterns:['http://*/*','https://*/*'] });
 }
 let syncing = Promise.resolve();
@@ -61,7 +68,7 @@ chrome.contextMenus.onClicked.addListener((info,tab) => {
 });
 const requests = new Map();
 chrome.runtime.onMessage.addListener((msg,sender,reply) => {
-  if (!['selection-config','selection-ct2','selection-web','selection-cancel','selection-dictionary','selection-words'].includes(msg.type) || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return;
+  if (!['selection-config','selection-ct2','selection-llm','selection-web','selection-cancel','selection-dictionary','selection-words'].includes(msg.type) || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return;
   const key = `${sender.tab.id}:${sender.documentId}:${msg.requestId}`;
   if (msg.type === 'selection-cancel') {
     requests.get(key)?.abort();
@@ -82,16 +89,20 @@ chrome.runtime.onMessage.addListener((msg,sender,reply) => {
       if (!prefs?.granted || !(prefs.bubble || prefs.doubleLookup || prefs.hoverLookup)) throw new Error('请先授权本站划词。');
       return {record:await queryDictionary(msg.text,task.signal)};
     }
-    if (!prefs || prefs.engine !== (msg.type === 'selection-ct2' ? 'ct2' : 'web') || (msg.page && (!prefs.granted || prefs.source!==msg.source || prefs.target!==msg.target)) ||
+    const expectedEngine = msg.type === 'selection-ct2' ? 'ct2' : msg.type === 'selection-llm' ? 'llm' : 'web';
+    if (!prefs || prefs.engine !== expectedEngine || (msg.page && (!prefs.granted || prefs.source!==msg.source || prefs.target!==msg.target)) ||
         (msg.instant && (!prefs.granted || !prefs.instant)) ||
         (msg.reading && (!prefs.granted || !prefs.bubble || prefs.instant))) throw new Error('设置已更改，请重新选择。');
     if (typeof msg.text !== 'string' || msg.text.length > 12000) throw new Error('请分段选择文字。');
+    const timeout = prefs.engine === 'llm' ? 45000 : 28000;
     const ui = {
-      background:true,signal:AbortSignal.any([task.signal,AbortSignal.timeout(28000)]),status(){},render(){}
+      background:true,signal:AbortSignal.any([task.signal,AbortSignal.timeout(timeout)]),status(){},render(){}
     };
     let record, usedEngine = prefs.engine;
     if (prefs.engine === 'ct2') {
       record = await translateCT2(msg.text,prefs.source,prefs.target,ui);
+    } else if (prefs.engine === 'llm') {
+      record = await translateLlm(msg.text,prefs.source,prefs.target,ui);
     } else {
       try { record = await translateWeb(msg.text,prefs.source,prefs.target,ui); }
       catch (error) {

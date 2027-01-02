@@ -6,6 +6,7 @@
   <link rel="stylesheet" href="shared/theme.css">
   <link rel="stylesheet" href="settings.css">
   <script defer src="native-engine.js"></script>
+  <script defer src="llm-engine.js"></script>
   <script defer src="transformers-engine.js"></script>
   <script defer src="ct2-engine.js"></script>
   <script defer src="engine.js"></script>
@@ -25,9 +26,13 @@
   <fieldset disabled id="panel">
     <h1 id="heading">常规设置</h1>
     <section>
-      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option><option value="ct2">离线中英 CPU</option><option value="transformers">Transformers.js 本地 AI</option></select></label>
+      <label>翻译引擎<select id="engine"><option value="web">Google 网页翻译（默认）</option><option value="native">Chrome 本地翻译</option><option value="ct2">离线中英 CPU</option><option value="llm">本地/自定义 AI（Ollama / OpenAI 兼容）</option><option value="transformers">Transformers.js 本地 AI</option></select></label>
       <p>离线中英：首次运行 native-host/register.cmd，输入扩展 ID：<code id="ct2Id"></code>。</p>
       <div class="row"><button type="button" id="testNativeHost">检测本机离线服务</button><small id="nativeHostStatus" role="status"></small></div>
+      <label>本地/自定义 AI 接口地址<input id="llmEndpoint" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+      <label>模型名称<input id="llmModel" type="text" placeholder="qwen2.5:3b"></label>
+      <label>API Key（本地 Ollama 可留空）<input id="llmApiKey" type="password" autocomplete="off" placeholder="留空表示无需密钥"></label>
+      <div class="row"><button type="button" id="testLlm">测试 AI 接口连接</button><small id="llmStatus" role="status"></small></div>
       <label>Transformers.js 模型<select id="transformersModel"><option value="opus-mt">OPUS-MT 中英轻量模型（推荐）</option><option value="nllb-200">NLLB-200 多语言模型</option></select></label>
       <label>Transformers.js 推理设备<select id="transformersDevice"><option value="auto">自动（WASM 优先，回退 WebGPU）</option><option value="webgpu">仅 WebGPU</option><option value="wasm">仅 WASM (CPU)</option></select></label>
       <div class="row"><button type="button" id="testWebGPU">检测 WebGPU 与离线资源</button><small id="webgpuStatus" role="status"></small></div>
