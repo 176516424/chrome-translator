@@ -21,6 +21,19 @@ for (const word of 'engineer manager colleague customer software developer compa
   else if (!grammarLexicon.get(word).includes('名词')) grammarLexicon.get(word).push('名词');
 }
 const grammarIrregular=new Map();
+// Narrow closed lists for high-confusion words that suffix heuristics below misclassify.
+const grammarWordOverrides=new Map([
+  ['costly',['形容词']],['weekly',['形容词']],['daily',['形容词']],['monthly',['形容词']],
+  ['friendly',['形容词']],['lonely',['形容词']],['likely',['形容词']],['timely',['形容词']],
+  ['lovely',['形容词']],['elderly',['形容词']],['lively',['形容词']],['deadly',['形容词']],['silly',['形容词']],
+  ['family',['名词']],['reply',['名词','动词']],['supply',['名词','动词']],['assembly',['名词']],['ally',['名词','动词']],
+  ['question',['名词','动词']],['mention',['名词','动词']],['function',['名词','动词']],['position',['名词','动词']],
+  ['comment',['名词','动词']],['document',['名词','动词']],['implement',['名词','动词']],['experiment',['名词','动词']],
+  ['witness',['名词','动词']],['change',['动词','名词']],['cover',['动词','名词']],
+  ['enable',['动词']],['disable',['动词']],['bug',['名词']]
+]);
+// Closed list of -ed participles not present in the dictionary/lexicon (passive after be).
+const grammarBareParticiples=new Set('deleted removed restored disabled saved uploaded leaked locked ignored damaged corrupted'.split(' '));
 for (const [base,forms] of Object.entries({say:'said',tell:'told',know:'knew known',think:'thought',hear:'heard',understand:'understood',mean:'meant',leave:'left',break:'broke broken',choose:'chose chosen',meet:'met',teach:'taught',sing:'sang sung',speak:'spoke spoken',agree:'agreed',see:'seeing'})) {
   for (const form of forms.split(' ')) grammarIrregular.set(form,base);
 }
@@ -55,13 +68,15 @@ async function grammarIndex(words) {
 }
 function grammarWord(text,index=new Map()) {
   const key=text.toLowerCase();
-  const known=w=>grammarLexicon.has(w)||index.get(w)?.length;
+  const known=w=>grammarLexicon.has(w)||grammarWordOverrides.has(w)||index.get(w)?.length;
   const forms=wordKeys(key);
   let lemma=grammarIrregular.get(key)||key;
-  if (lemma===key && !grammarLexicon.has(key) && /(?:ed|ing|s)$/.test(key)) {
+  if (lemma===key && !grammarLexicon.has(key) && !grammarWordOverrides.has(key) && /(?:ed|ing|s)$/.test(key)) {
     lemma=forms.slice(1).find(known)||key;
   }
-  const common=grammarLexicon.get(lemma)||[];
+  const baseCommon=grammarLexicon.get(lemma)||[];
+  const override=grammarWordOverrides.get(lemma);
+  const common=override?[...new Set([...baseCommon,...override])]:baseCommon;
   const closed=common.some(pos=>['代词','冠词','限定词','情态动词','连词','介词'].includes(pos));
   const types=new Set([...common,...(closed?[]:index.get(lemma)||[])]);
   if (!types.size && key.length>4 && key.endsWith('ly')) types.add('副词');
@@ -117,20 +132,22 @@ function simpleClause(tokens) {
     if (aux(t)) return true;
     if (has(t,'名词') && (tokens[i-1].pos==='形容词' ||
         (grammarParticiple(tokens[i-1]) && tokens[i-1].pos!=='名词' && det(tokens[i-2])))) return false;
-    if (grammarParticiple(t) && has(tokens[i-1],'名词') &&
+    if (grammarParticiple(t) &&
+        (has(tokens[i-1],'名词') || (tokens[i-1].pos==='待确认' && det(tokens[i-2]))) &&
         (tokens[i+1]?.pos==='介词' || tokens[i+1]?.pos==='副词' || ['last','next'].includes(tokens[i+1]?.key)) &&
-        tokens.slice(i+1).some(x=>aux(x) || (verb(x) && !has(x,'名词')))) return false;
+        tokens.slice(i+1).some(x=>aux(x) || verb(x))) return false;
     let next=i+1;
     while (tokens[next]?.pos==='副词') next++;
     if (has(t,'名词') && (aux(tokens[next]) || (verb(tokens[next]) && !/s$/.test(t.key) && !['代词','副词'].includes(tokens[i-1].pos)))) return false;
     return true;
   });
   if (v<1 || aux(tokens[0]) || tokens.slice(0,v).some(t=>t.pos==='介词')) return uncertain;
+  if (tokens.slice(1,v).some((t,i)=>det(t) && has(tokens[i],'名词'))) return uncertain;
   let end=v;
   while (aux(tokens[end])) {
     let next=end+1;
     while (tokens[next]?.pos==='副词') next++;
-    if (!verb(tokens[next])) break;
+    if (!verb(tokens[next]) && !(tokens[end].lemma==='be' && grammarBareParticiples.has(tokens[next]?.key))) break;
     if (tokens[end].lemma==='be' && !tokens[next].key.endsWith('ing') && !grammarParticiple(tokens[next])) break;
     if (tokens[end].lemma==='have' && !grammarParticiple(tokens[next])) break;
     end=next;
@@ -235,7 +252,7 @@ function analyzeEnglish(sentence,index=new Map()) {
   const uncertain={tokens,pattern:'结构待确认'};
   if (/[;:]|[.!]\s+\S|\bwhose\b/i.test(sentence)) return finalize(uncertain);
   if (tokens[0]?.key==='whether') return finalize(uncertain);
-  const objectVerb=/^(say|tell|know|think|believe|hope|expect|explain|show|notice|discover|agree|assume|suspect|understand|remember|decide|realize|hear|see|prove|promise|ensure|admit|announce|learn|warn|suggest|inform|indicate|mean|trust|ask|wonder|doubt|predict|confirm|report|find|check)$/;
+  const objectVerb=/^(say|tell|know|think|believe|hope|expect|explain|show|notice|discover|agree|assume|suspect|understand|remember|decide|realize|hear|see|prove|promise|ensure|admit|announce|learn|warn|suggest|inform|indicate|mean|trust|ask|wonder|doubt|predict|confirm|report|find|check|discuss|review|verify|mention|cover)$/;
   const subordinators=/^(although|though|because|when|while|if|unless|before|after|since|until)$/;
   const coordinators=/^(and|but|so|yet)$/;
   const commas=(sentence.match(/,/g)||[]).length;
@@ -329,6 +346,9 @@ function analyzeEnglish(sentence,index=new Map()) {
     // Zero-that object clause: "We believe the certificate has been renewed."
     for (let i=1;i<tokens.length-2;i++) {
       if (!objectVerb.test(tokens[i].lemma)) continue;
+      if (grammarParticiple(tokens[i]) &&
+          (tokens[i-1].types.includes('名词') || (tokens[i-1].pos==='待确认' && ['冠词','限定词'].includes(tokens[i-2]?.pos))) &&
+          (tokens[i+1]?.pos==='介词' || tokens[i+1]?.pos==='副词' || ['last','next'].includes(tokens[i+1]?.key))) continue;
       const before=parse(tokens.slice(0,i+1));
       const after=parse(tokens.slice(i+1));
       if (before.verb && before.tokens.at(-1)?.role==='谓语' && after.verb) {
@@ -347,7 +367,8 @@ function analyzeEnglish(sentence,index=new Map()) {
   if (!after.length) return finalize(uncertain);
   // Try each clause on copies so rejected splits cannot leak guessed roles.
   const main=parse(before);
-  if (['that','whether'].includes(marker.key) && objectVerb.test(main.verb) && main.tokens.at(-1)?.role==='谓语') {
+  if (['that','whether'].includes(marker.key) && objectVerb.test(main.verb) &&
+      (main.tokens.at(-1)?.role==='谓语' || (marker.key==='whether' && main.tokens.at(-1)?.role==='宾语'))) {
     const sub=parse(after);
     if (!sub.verb) return finalize(uncertain);
     const link={...marker,pos:'连词',role:'引导词',clause:'宾语从句'};

@@ -106,7 +106,74 @@ const grammarEvalCases = [
   { group: 'negative', text: 'Whether we should update the system is unclear.', pattern: '结构待确认', type: 'unparsed', core: false },
   { group: 'negative', text: 'Whether the certificate is valid depends on the server.', pattern: '结构待确认', type: 'unparsed', core: false },
   { group: 'negative', text: 'Whether the system works is unclear.', pattern: '结构待确认', type: 'unparsed', core: false },
-  { group: 'negative', text: 'I wonder whether the system works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'I', corePredicate: 'wonder' }
+  { group: 'negative', text: 'I wonder whether the system works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'I', corePredicate: 'wonder' },
+
+  // --- C5W2 negative fixtures: nested/reduced relative clauses ---
+  // Zero relative pronoun in subject position must stay conservative instead of parsing as simple S+V(+O).
+  { group: 'negative', text: 'The report the engineer wrote is useful.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The token the server issued expired.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The cache the client cleared was invalid.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The server the team restarted crashed.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The person the manager hired left.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The system the team deployed failed.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The request the client sent failed.', pattern: '结构待确认', type: 'unparsed', core: false },
+  // Reduced relatives with unknown -ed participle must not be mistaken for the main predicate.
+  { group: 'negative', text: 'The bug found by the engineer was fixed.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The system updated by the team works.', pattern: '结构待确认', type: 'unparsed', core: false },
+  { group: 'negative', text: 'The bug found yesterday was fixed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The bug found', corePredicate: 'was fixed' },
+
+  // --- C5W2 negative fixtures: participial adjectives and passive -ed forms ---
+  { group: 'negative', text: 'The corrupted file was deleted.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The corrupted file', corePredicate: 'was deleted' },
+  { group: 'negative', text: 'The corrupted file was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The corrupted file', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The damaged file was restored.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The damaged file', corePredicate: 'was restored' },
+  { group: 'negative', text: 'The deleted record was restored.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The deleted record', corePredicate: 'was restored' },
+  { group: 'negative', text: 'The hidden file was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The hidden file', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The supported feature was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The supported feature', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The restricted account was disabled.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The restricted account', corePredicate: 'was disabled' },
+  { group: 'negative', text: 'The translated text was saved.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The translated text', corePredicate: 'was saved' },
+  { group: 'negative', text: 'The locked file was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The locked file', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The encrypted data was leaked.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The encrypted data', corePredicate: 'was leaked' },
+  { group: 'negative', text: 'The installed package was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The installed package', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The compressed file was uploaded.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The compressed file', corePredicate: 'was uploaded' },
+  { group: 'negative', text: 'The disabled feature was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The disabled feature', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The selected option was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The selected option', corePredicate: 'was removed' },
+  { group: 'negative', text: 'The rejected patch was removed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The rejected patch', corePredicate: 'was removed' },
+
+  // --- C5W2 negative fixtures: -ly words that are adjectives/nouns, not adverbs ---
+  { group: 'negative', text: 'The costly update failed.', pattern: 'S + V', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The costly update', corePredicate: 'failed' },
+  { group: 'negative', text: 'The costly mistake caused the outage.', pattern: 'S + V + O', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The costly mistake', corePredicate: 'caused' },
+  { group: 'negative', text: 'The weekly report is useful.', pattern: 'S + V + C', type: 'simple', tense: '一般现在时', voice: '系表结构', core: true, coreSubject: 'The weekly report', corePredicate: 'is' },
+  { group: 'negative', text: 'The daily backup completed.', pattern: 'S + V', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The daily backup', corePredicate: 'completed' },
+  { group: 'negative', text: 'The friendly engineer helped us.', pattern: 'S + V + O', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The friendly engineer', corePredicate: 'helped' },
+  { group: 'negative', text: 'The lonely engineer left.', pattern: 'S + V', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The lonely engineer', corePredicate: 'left' },
+  { group: 'negative', text: 'The likely cause is a memory leak.', pattern: 'S + V + C', type: 'simple', tense: '一般现在时', voice: '系表结构', core: true, coreSubject: 'The likely cause', corePredicate: 'is' },
+  { group: 'negative', text: 'The family uses the system.', pattern: 'S + V + O', type: 'simple', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'The family', corePredicate: 'uses' },
+  { group: 'negative', text: 'The reply arrived quickly.', pattern: 'S + V', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The reply', corePredicate: 'arrived' },
+  { group: 'negative', text: 'The timely reply arrived.', pattern: 'S + V', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The timely reply', corePredicate: 'arrived' },
+
+  // --- C5W2 negative fixtures: suffix-heuristic noun/verb ambiguity (-tion/-ment/-able/-ness) ---
+  { group: 'negative', text: 'The team will question the report.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will question' },
+  { group: 'negative', text: 'The team will mention the issue.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will mention' },
+  { group: 'negative', text: 'The team will document the process.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will document' },
+  { group: 'negative', text: 'The engineer can implement the plan.', pattern: 'S + V + O', type: 'simple', tense: '情态动词', voice: '主动语态', core: true, coreSubject: 'The engineer', corePredicate: 'can implement' },
+  { group: 'negative', text: 'The manager will position the team.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The manager', corePredicate: 'will position' },
+  { group: 'negative', text: 'The team will comment on the change.', pattern: 'S + V', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will comment' },
+  { group: 'negative', text: 'The system functions well.', pattern: 'S + V', type: 'simple', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'The system', corePredicate: 'functions' },
+  { group: 'negative', text: 'The system can enable the feature.', pattern: 'S + V + O', type: 'simple', tense: '情态动词', voice: '主动语态', core: true, coreSubject: 'The system', corePredicate: 'can enable' },
+  { group: 'negative', text: 'The team will disable the old feature.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will disable' },
+  { group: 'negative', text: 'The team will witness the change.', pattern: 'S + V + O', type: 'simple', tense: '一般将来时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'will witness' },
+  { group: 'negative', text: 'The committed change was reviewed.', pattern: 'S + V · 疑似被动', type: 'simple', tense: '一般过去时', voice: '疑似被动语态', core: true, coreSubject: 'The committed change', corePredicate: 'was reviewed' },
+  { group: 'negative', text: 'The committed change passed the test.', pattern: 'S + V + O', type: 'simple', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The committed change', corePredicate: 'passed' },
+
+  // --- C5W2 negative fixtures: whether-object clauses with wider reporting verbs ---
+  { group: 'negative', text: 'The team discussed whether the plan works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'discussed' },
+  { group: 'negative', text: 'The committee reviewed whether the plan works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The committee', corePredicate: 'reviewed' },
+  { group: 'negative', text: 'The team verified whether the token is valid.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The team', corePredicate: 'verified' },
+  { group: 'negative', text: 'The engineer mentioned whether the system works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'The engineer', corePredicate: 'mentioned' },
+  { group: 'negative', text: 'The report mentions whether the plan works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'The report', corePredicate: 'mentions' },
+  { group: 'negative', text: 'He asked me whether the server was ready.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'He', corePredicate: 'asked' },
+  { group: 'negative', text: 'We asked the engineer whether the system works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般过去时', voice: '主动语态', core: true, coreSubject: 'We', corePredicate: 'asked' },
+  { group: 'negative', text: 'The report covers whether the plan works.', pattern: 'S + V + O', type: '宾语从句', tense: '一般现在时', voice: '主动语态', core: true, coreSubject: 'The report', corePredicate: 'covers' }
 ];
 
 function loadGrammar() {
