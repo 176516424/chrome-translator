@@ -211,15 +211,33 @@
 ### 隐私承诺
 
 - 翻译、查词、精读、发音练习、词汇复习全部在本地完成，不接入任何自建服务端，不上传、不收集任何用户数据。
-- 唯一的联网出口是可选的 Google 网页翻译：仅当你主动选择「Google 在线」引擎并授权相应网站时，选中的文字才会作为查询参数发送给 Google。不装 Google 账号授权、只用 Chrome 本地引擎时，扩展没有任何对外请求。
+- 唯一的联网出口是可选的 Google 网页翻译：仅当你主动选择「Google 在线」引擎并授权相应网站时，选中的文字才会作为查询参数发送给 Google。不使用 Google 在线引擎时，扩展本身没有任何对外请求。
+- 本机宿主（`native-host`）纯本地运行，不监听外网、不上传数据；离线模型下载仅发生在你主动运行 `scripts/provision-quantized-host.py`、`scripts/provision-writing-model.py` 或 `scripts/bundle-voicestudio.py` 时，来自 Hugging Face 等上游公开地址。扩展运行期间不会自动联网下载任何模型。
 - 复习记录、词典库、语法成绩、原句语境等全部数据仅存于本机 IndexedDB 和你指定的备份目录，卸载扩展即丢失，请按需自行备份。
 
 ### 第三方内容与边界
 
 - 本项目不附带任何词典数据。CSV / MDX 词库须由用户自行提供并确认有权使用；扩展只做本地解析，不校验来源合法性。
-- Chrome 本地翻译、Proofreader / Rewriter 等能力依赖浏览器内置 AI API（Chrome 138+），由 Chrome 按其自身条款下载和运行模型，本项目只做调用。
+- Proofreader / Rewriter（英文纠错与润色）依赖浏览器内置 AI API（Chrome 138+），由 Chrome 按其自身条款下载和运行模型，本项目只做调用；Chrome 内置 `Translator` 引擎已移除，离线翻译统一由本机 CTranslate2 INT8 模型提供。
 - Google 网页翻译走的是非公开接口，可能随 Google 调整而失效，不作为承诺功能。
 - 内置语法题、音标表、拼读规律和易混词为作者手工整理的练习素材，随项目按 MIT 协议提供，不构成教学承诺。
+
+### 本机运行时与模型的第三方组件（可选，不随 Git 分发）
+
+`native-host` 相关运行时与模型不纳入 Git 仓库，由用户通过上述脚本或便携分发包自行获取。本仓库代码以 MIT 开源；以下第三方组件按其各自许可证分发，本项目仅为便利调用与打包，不修改其权利义务：
+
+| 组件 | 来源 | 许可证 |
+|---|---|---|
+| CTranslate2 推理运行时 | OpenNMT/CTranslate2 | MIT |
+| Opus-MT 中英 INT8 模型 | Helsinki-NLP `opus-mt-en-zh` / `opus-mt-zh-en` | Apache-2.0 |
+| NLLB 离线翻译（可选） | `facebook/nllb-200-distilled-600M` 的 CT2 INT8 转换（`JustFrederik/nllb-200-distilled-600M-ct2-int8`） | 上游权重为 **CC-BY-NC 4.0（仅限非商业用途）**，转换沿用同一限制 |
+| 词性标注模型（语法） | `codewithkyrian/bert-english-uncased-finetuned-pos`（ONNX int8） | 以模型页标注为准 |
+| KittenTTS 离线英文朗读 | KittenML `kitten-tts-nano-0.8` + onnxruntime + espeak-ng 相关组件 | Apache-2.0；依赖组件以各自许可证为准 |
+| VoiceStudio 克隆音色（可选） | `omnivoice` 代码（k2-fsa）+ OmniVoice 预训练权重 + Higgs Audio v2 tokenizer | 代码 Apache-2.0；**OmniVoice 预训练权重 CC-BY-NC（受训练数据约束，仅限非商业用途）**；tokenizer 权重以其模型页为准 |
+| 便携分发包 runtime | CPython 3.11 及上述依赖的 wheel | CPython 为 PSF License，其余以各自许可证为准 |
+
+- 下载地址均为公开上游仓库；使用 NLLB 或 VoiceStudio 克隆音色等 CC-BY-NC 组件时，请自行确保用途符合非商业限制。
+- 便携分发包仅将上述组件重组打包以便离线安装，许可证文本随各组件保留；如组件许可证要求附带源码或声明，以原项目要求为准。
 
 ### 免责声明
 
@@ -228,6 +246,6 @@
 
 ### 贡献与反馈
 
-- 欢迎提 Issue 和 Pull Request。代码保持零依赖纯原生 JS（无构建步骤、无 npm 依赖），改动请维持这一取向。
+- 欢迎提 Issue 和 Pull Request。扩展本体保持零依赖纯原生 JS（无构建步骤、无 npm 依赖），改动请维持这一取向；`native-host` 及其脚本为可选本机 Python 组件，不引入扩展构建流程，其运行时与模型不进 Git。
 - 提交前请运行 `node --test tests/regression.cjs` 与 `node tests/layout.cjs`。
 - 使用问题请优先对照 README 各版本说明中的「限制」段落，多数疑问已有明确答案。
